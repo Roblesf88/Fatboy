@@ -21,6 +21,8 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 | `kiosco.html` | `iniciar-kiosco.bat` | A001, A002… |
 | `kiosco2.html` | `iniciar-kiosco2.bat` | B001, B002… |
 
+**Sonidos arcade** sintetizados en el momento (sin archivos de audio): ficha al arrancar, blip al moverse, notas al elegir y volver, zumbido si algo está agotado, fanfarria al finalizar y "tiempo" al volver solo al inicio. Se silencian agregando `?sonido=0` a la dirección.
+
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
 ## Controles

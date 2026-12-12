@@ -18,7 +18,7 @@ export const KIOSKS = [
 ];
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/menu.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const MODULES = ['src/sound.js', 'src/menu.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
 
 function stripModuleSyntax(source) {
   return source
