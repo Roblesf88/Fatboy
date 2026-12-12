@@ -1,0 +1,334 @@
+// Punto de entrada del navegador: conecta estado, controles y pantalla.
+
+import { createSoundPlayer, soundFor } from './sound.js';
+import { MENU, SIZES } from './menu.js';
+import {
+  createState,
+  handleInput,
+  tick,
+  optionsFor,
+  cartTotal,
+  itemPrice,
+  describeItem,
+  formatPrice,
+  secondsUntilIdle,
+  sizeOptions,
+  startingPrice,
+  nextOrderCounter,
+  formatOrderNumber,
+  assignOrderNumber,
+} from './kiosk.js';
+import { attachInputs } from './input.js';
+import { burgerSvg, logoSvg } from './burger-art.js';
+
+const root = document.getElementById('app');
+
+// Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B.
+// En desarrollo se puede elegir con ?kiosco=B.
+const KIOSK_LETTER = (
+  globalThis.FATBOY_KIOSK_LETTER ||
+  new URLSearchParams(location.search).get('kiosco') ||
+  'A'
+).toUpperCase();
+const COUNTER_KEY = `fatboy.pedido.${KIOSK_LETTER}`;
+
+function takeOrderNumber() {
+  let previous = 0;
+  try {
+    previous = Number.parseInt(localStorage.getItem(COUNTER_KEY), 10);
+  } catch {}
+  const counter = nextOrderCounter(previous);
+  try {
+    localStorage.setItem(COUNTER_KEY, String(counter));
+  } catch {}
+  return formatOrderNumber(KIOSK_LETTER, counter);
+}
+let state = createState(MENU, Date.now());
+
+const esc = (s) =>
+  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+const STEP_TITLES = {
+  size: 'ELEGÍ EL TAMAÑO',
+  side: 'ELEGÍ EL ACOMPAÑAMIENTO',
+  drink: 'ELEGÍ LA BEBIDA',
+};
+
+function maxPatties(burger) {
+  const sizes = sizeOptions(burger);
+  return Math.max(...sizes.map((s) => s.patties), 1);
+}
+
+// Foto cargada desde el dashboard, o la ilustración generada si no hay.
+function art(item, color, patties, size) {
+  if (item.image) return `<img class="item-photo" src="${esc(item.image)}" alt="" style="width:${size / 19}rem">`;
+  return burgerSvg({ color, patties, size });
+}
+
+function statBars(stats) {
+  return Object.entries(stats)
+    .map(
+      ([name, value]) => `
+      <div class="stat">
+        <span class="stat-name">${esc(name.toUpperCase())}</span>
+        <span class="stat-bar">${'<i class="on"></i>'.repeat(value)}${'<i></i>'.repeat(5 - value)}</span>
+      </div>`,
+    )
+    .join('');
+}
+
+function renderTimer(now) {
+  const secs = secondsUntilIdle(state, now);
+  return `<div class="timer ${secs <= 10 ? 'warn' : ''}">${String(secs).padStart(2, '0')}</div>`;
+}
+
+function renderAttract() {
+  return `
+    <section class="screen attract">
+      <div class="neon-frame"></div>
+      ${logoSvg(380)}
+      <h1 class="press-start">PRESIONÁ CUALQUIER BOTÓN</h1>
+      <p class="tagline">ARMÁ TU PEDIDO · PAGÁ ACÁ · RETIRÁ EN EL MOSTRADOR</p>
+      <p class="hashtag">#POSTA</p>
+    </section>`;
+}
+
+function renderSelect(now) {
+  const burgers = MENU.burgers;
+  const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
+  const active = burgers[Math.max(0, activeIndex)];
+  const cells = burgers
+    .map((b, i) => {
+      const classes = ['cell'];
+      if (i === activeIndex) classes.push('active');
+      if (b.available === false) classes.push('soldout');
+      return `
+        <div class="${classes.join(' ')}" style="--c:${b.color}">
+          ${i === activeIndex ? '<span class="p1">1P</span>' : ''}
+          ${art(b, b.color, maxPatties(b), 120)}
+          <span class="cell-name">${esc(b.name)}</span>
+          ${b.available === false ? '<span class="soldout-tag">AGOTADO</span>' : ''}
+        </div>`;
+    })
+    .join('');
+
+  return `
+    <section class="screen select">
+      <header class="hud">
+        <div class="hud-title">ELEGÍ TU BURGER</div>
+        ${renderTimer(now)}
+        <div class="hud-logo">${logoSvg(84)}</div>
+      </header>
+      <div class="arena">
+        <div class="fighter" style="--c:${active.color}">
+          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
+          <div class="fighter-name">${esc(active.name)}</div>
+          <div class="fighter-tagline">${esc(active.tagline)}</div>
+          <div class="stats">${statBars(active.stats)}</div>
+          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
+        </div>
+        <div class="grid">${cells}</div>
+      </div>
+      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
+      ${STEP_TITLES[state.screen] ? renderStep() : ''}
+      ${renderCartBar()}
+      ${renderControlsHint()}
+    </section>`;
+}
+
+function renderStep() {
+  const options = optionsFor(state);
+  const burger = MENU.burgers.find((b) => b.id === state.draft.burgerId);
+  const size = SIZES.find((s) => s.id === state.draft.sizeId);
+  const summary = [burger.name, size && size.id !== 'unica' ? size.name : null].filter(Boolean).join(' · ');
+  const items = options
+    .map((o, i) => {
+      const classes = ['option'];
+      if (i === state.cursor) classes.push('active');
+      if (o.available === false) classes.push('soldout');
+      let visual = '';
+      if (state.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
+      const price = state.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
+      return `
+        <li class="${classes.join(' ')}">
+          ${visual}
+          <span class="option-name">${esc(o.name)}</span>
+          <span class="option-price">${o.available === false ? 'SIN STOCK' : price}</span>
+        </li>`;
+    })
+    .join('');
+  return `
+    <div class="step-backdrop">
+      <div class="step" style="--c:${burger.color}">
+        <div class="step-kicker">${esc(summary)}</div>
+        <h2>${STEP_TITLES[state.screen]}</h2>
+        <ul class="options ${state.screen === 'size' ? 'sizes' : ''}">${items}</ul>
+      </div>
+    </div>`;
+}
+
+function renderCartBar() {
+  const isCart = state.screen === 'cart';
+  if (!isCart && state.cart.length === 0) return '';
+  const lines = state.cart
+    .map((item) => `<li><span>${esc(describeItem(MENU, item))}</span><b>${formatPrice(itemPrice(MENU, item))}</b></li>`)
+    .join('');
+  const labels = { otra: 'OTRA', pagar: 'PAGAR', cancelar: 'CANCELAR' };
+  const actions = isCart
+    ? `<div class="cart-actions">${optionsFor(state)
+        .map(
+          (o, i) =>
+            `<span class="cart-action ${o.id} ${i === state.cursor ? 'active' : ''} ${o.available === false ? 'disabled' : ''}">${labels[o.id]}</span>`,
+        )
+        .join('')}</div>`
+    : '';
+  return `
+    <footer class="cart-bar ${isCart ? 'open' : ''}">
+      <div class="cart-head">
+        <span>TU PEDIDO · ${state.cart.length} ${state.cart.length === 1 ? 'ÍTEM' : 'ÍTEMS'}</span>
+        <span class="cart-total">TOTAL ${formatPrice(cartTotal(state))}</span>
+      </div>
+      ${isCart ? `<ul class="cart-lines">${lines}</ul>${actions}` : ''}
+    </footer>`;
+}
+
+function renderCheckout(now) {
+  const options = optionsFor(state)
+    .map((o, i) => {
+      const classes = ['pay-option', o.id];
+      if (i === state.cursor) classes.push('active');
+      if (o.available === false) classes.push('disabled');
+      return `
+        <div class="${classes.join(' ')}">
+          <span class="pay-name">${esc(o.name)}</span>
+          ${o.available === false ? '<span class="pay-soon">PRÓXIMAMENTE</span>' : '<span class="pay-sub">Imprimí tu ticket y pagá en la caja</span>'}
+        </div>`;
+    })
+    .join('');
+  return `
+    <section class="screen checkout">
+      <header class="hud">
+        <div class="hud-title">PAGO</div>
+        ${renderTimer(now)}
+        <div class="hud-logo">${logoSvg(84)}</div>
+      </header>
+      <div class="checkout-body">
+        <div class="checkout-total">TOTAL<br><b>${formatPrice(cartTotal(state))}</b></div>
+        <div class="pay-options">${options}</div>
+        <p class="hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER AL PEDIDO</p>
+      </div>
+      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
+    </section>`;
+}
+
+function renderDone() {
+  const { order } = state;
+  return `
+    <section class="screen done">
+      <div class="neon-frame"></div>
+      <div class="done-kicker">¡PEDIDO LISTO!</div>
+      <div class="done-label">TU NÚMERO</div>
+      <div class="done-number">${esc(order?.number ?? '')}</div>
+      <p class="done-steps">Retirá tus <b>2 tickets</b>, pagá en la <b>caja</b><br>y guardá el sellado para retirar tu pedido.</p>
+      <p class="hashtag">#POSTA</p>
+    </section>`;
+}
+
+// Ticket impreso: dos copias iguales (caja y cliente).
+function ticketHtml(order) {
+  const date = new Date(order.createdAt || Date.now());
+  const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  const lines = order.items
+    .map((item) => `<tr><td>${esc(describeItem(MENU, item))}</td><td class="r">${formatPrice(itemPrice(MENU, item))}</td></tr>`)
+    .join('');
+  return `
+    <div class="ticket">
+      <div class="t-brand">FATBOY BURGERS</div>
+      <div class="t-sub">Top Quality · American Style</div>
+      <div class="t-label">PEDIDO</div>
+      <div class="t-number">${esc(order.number)}</div>
+      <div class="t-meta">${esc(when)} · Kiosco ${esc(KIOSK_LETTER)}</div>
+      <table class="t-items">${lines}</table>
+      <div class="t-total"><span>TOTAL</span><span>${formatPrice(order.total)}</span></div>
+      <div class="t-pay">PAGAR EN CAJA</div>
+      <div class="t-stamp">SELLO PAGADO</div>
+      <div class="t-foot">#POSTA</div>
+    </div>`;
+}
+
+function printOrder(order) {
+  let area = document.getElementById('print-area');
+  if (!area) {
+    area = document.createElement('div');
+    area.id = 'print-area';
+    document.body.appendChild(area);
+  }
+  area.innerHTML = ticketHtml(order) + ticketHtml(order);
+  // Con Chrome abierto con --kiosk-printing (ver iniciar-kiosco.bat) imprime
+  // directo en la impresora predeterminada, sin diálogo.
+  setTimeout(() => window.print(), 50);
+}
+
+function renderControlsHint() {
+  return `<div class="controls-hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER</div>`;
+}
+
+function render() {
+  const now = Date.now();
+  switch (state.screen) {
+    case 'attract':
+      root.innerHTML = renderAttract();
+      break;
+    case 'checkout':
+      root.innerHTML = renderCheckout(now);
+      break;
+    case 'done':
+      root.innerHTML = renderDone();
+      break;
+    default:
+      root.innerHTML = renderSelect(now);
+  }
+  root.dataset.screen = state.screen;
+}
+
+function update(next) {
+  if (next === state) return;
+  if (next.screen === 'done' && next.order && !next.order.number) {
+    next = assignOrderNumber(next, takeOrderNumber());
+    state = next;
+    render();
+    printOrder(next.order);
+    return;
+  }
+  state = next;
+  render();
+}
+
+// Sonidos arcade: se elige el sonido comparando el estado antes y después.
+// Con ?sonido=0 en la dirección se silencia.
+const sound = new URLSearchParams(location.search).get('sonido') === '0' ? { play() {} } : createSoundPlayer(window);
+function withSound(input, change) {
+  const prev = state;
+  change();
+  const name = soundFor(prev, state, input);
+  if (name) sound.play(name);
+}
+
+attachInputs((input) => withSound(input, () => update(handleInput(state, input, Date.now()))), window);
+
+// Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
+let lastSecond = null;
+setInterval(() => {
+  const now = Date.now();
+  const next = tick(state, now);
+  const second = secondsUntilIdle(state, now);
+  if (next !== state) withSound(null, () => update(next));
+  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
+  lastSecond = second;
+}, 250);
+
+render();
+
+// Para pruebas manuales desde la consola.
+window.__kiosk = { getState: () => state };

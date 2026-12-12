@@ -1,0 +1,22 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+import { buildStandalone, KIOSKS } from '../scripts/build-standalone.js';
+
+for (const { file, letter } of KIOSKS) {
+  test(`${file} está actualizado (correr: npm run build)`, () => {
+    const committed = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+    assert.equal(committed, buildStandalone(letter));
+  });
+
+  test(`${file} numera los pedidos con la letra ${letter}`, () => {
+    assert.match(buildStandalone(letter), new RegExp(`FATBOY_KIOSK_LETTER = "${letter}"`));
+  });
+}
+
+test('los archivos sueltos no usan módulos (abren con doble clic)', () => {
+  const html = buildStandalone();
+  assert.doesNotMatch(html, /type="module"/);
+  assert.doesNotMatch(html, /^\s*(import|export)\s/m);
+});
