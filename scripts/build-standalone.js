@@ -19,7 +19,7 @@ export const KIOSKS = [
 ];
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/secret.js', 'src/game.js', 'src/app.js'];
 const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/burger-art.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
 

@@ -100,11 +100,18 @@ export function newlyPressed(previous, current) {
   return [...current].filter((input) => !previous.has(input));
 }
 
+/** Entradas que se soltaron recién. */
+export function newlyReleased(previous, current) {
+  return [...previous].filter((input) => !current.has(input));
+}
+
 /**
  * Conecta teclado y gamepads del navegador. `onInput` recibe cada entrada.
+ * `onRelease` (opcional) recibe cada entrada que se suelta: sirve para
+ * "mantener presionado" (código secreto, caminar en el juego).
  * Devuelve una función para desconectar.
  */
-export function attachInputs(onInput, win = globalThis) {
+export function attachInputs(onInput, win = globalThis, onRelease = () => {}) {
   const onKey = (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const mapped = mapKeyPlayer(event.key);
@@ -112,7 +119,12 @@ export function attachInputs(onInput, win = globalThis) {
     event.preventDefault();
     if (!event.repeat) onInput(mapped[0], mapped[1]);
   };
+  const onKeyUp = (event) => {
+    const mapped = mapKeyPlayer(event.key);
+    if (mapped) onRelease(mapped[0], mapped[1]);
+  };
   win.addEventListener('keydown', onKey);
+  win.addEventListener('keyup', onKeyUp);
 
   const previous = new Map();
   let frame = null;
@@ -125,6 +137,9 @@ export function attachInputs(onInput, win = globalThis) {
       for (const input of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
         onInput(input, players.get(pad.index));
       }
+      for (const input of newlyReleased(previous.get(pad.index) ?? new Set(), current)) {
+        onRelease(input, players.get(pad.index));
+      }
       previous.set(pad.index, current);
     }
     frame = win.requestAnimationFrame(poll);
@@ -133,6 +148,7 @@ export function attachInputs(onInput, win = globalThis) {
 
   return () => {
     win.removeEventListener('keydown', onKey);
+    win.removeEventListener('keyup', onKeyUp);
     win.cancelAnimationFrame(frame);
   };
 }

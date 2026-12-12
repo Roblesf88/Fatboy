@@ -543,3 +543,57 @@ html, body {
 .option.done-row.active .option-name { color: #fff; }
 .options:not(.sizes) .option { justify-content: flex-start; }
 .options:not(.sizes) .option .option-price { margin-left: auto; }
+
+/* ---------- código secreto y juego escondido ---------- */
+#secret {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(11, 11, 15, 0.88);
+}
+.secret-card {
+  text-align: center;
+  padding: 3rem 5rem;
+  border: 0.35rem solid var(--cyan);
+  box-shadow: 0 0 1.5rem var(--cyan), inset 0 0 1.2rem rgba(63, 216, 255, 0.4);
+  background: #120a2a;
+}
+.secret-kicker { font-family: var(--font-display); font-size: 2rem; letter-spacing: 0.6rem; color: var(--cyan); }
+.secret-card h2 { margin: 0.5rem 0 2rem; font-family: var(--font-display); font-size: 4rem; color: var(--yellow); text-shadow: 0.25rem 0.25rem 0 var(--pink); }
+.slots { display: flex; gap: 1.5rem; justify-content: center; margin-bottom: 2rem; }
+.slot {
+  width: 8rem;
+  height: 10rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 7rem;
+  color: #554a70;
+  border: 0.3rem solid #3a2f55;
+  background: var(--bg);
+}
+.slot.letter { color: var(--pink); border-color: var(--pink); }
+.slot.done { color: var(--yellow); border-color: var(--yellow); }
+.slot.next { border-color: var(--cyan); animation: secret-blink 0.8s steps(2) infinite; }
+.slot.typing { color: var(--cyan); border-color: var(--cyan); box-shadow: 0 0 1rem var(--cyan); }
+@keyframes secret-blink { 50% { border-color: #3a2f55; } }
+.secret-wait { height: 0.8rem; margin: 0 auto 1.5rem; width: 60%; background: #2b2340; }
+.secret-wait i { display: block; height: 100%; background: var(--pink); }
+.secret-help { margin: 0.6rem 0; font-size: 1.4rem; letter-spacing: 0.1rem; }
+.secret-ok, .secret-bad { font-family: var(--font-display); font-size: 4rem; margin: 1rem 0 0; }
+.secret-ok { color: var(--green); text-shadow: 0 0 1.2rem var(--green); }
+.secret-bad { color: var(--pink); text-shadow: 0 0 1.2rem var(--pink); }
+#game {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+#game canvas { width: min(100vw, 177.78vh); height: min(56.25vw, 100vh); image-rendering: pixelated; }

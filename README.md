@@ -25,6 +25,18 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
+### Juego escondido: FATBOY KID
+
+Un premio secreto para los que compraron. En la **pantalla de inicio**:
+
+1. **Mantener la palanca ARRIBA 2 segundos** (si se suelta antes, arranca el pedido como siempre). Aparece "CÓDIGO SECRETO".
+2. Marcar el **número del pedido** dígito por dígito con el **botón 1**: tocarlo tantas veces como el número (3 toques = 3; **10 toques = 0**) y **esperar 2 segundos** para pasar al siguiente. Los ceros de adelante no hacen falta: para **A007** alcanza con marcar 7.
+3. Después del último dígito, esperar 3 segundos. Si es un pedido **de ese kiosco de las últimas 24 horas**, se abre el juego. Botón 2 cancela.
+
+**El juego**: un pibe que sube plataformas a puro pedo. Cada burger que come lo engorda y le da un pedo; sin burgers no hay pedos (no puede saltar), y cuantas más comió, más fuerte es el pedo. Palanca ◀ ▶ camina, **botón 1** = ¡pedo-salto! (también en el aire), **botón 2** = pausa / salir. El brócoli le saca pedos. Si se cae por abajo de la pantalla, se termina. Guarda el récord en esa PC. A los **20 segundos sin tocar nada** vuelve solo al inicio del kiosco.
+
+Para probarlo sin código: abrir `kiosco.html?juego=1`.
+
 ## Controles
 
 | Panel arcade | Teclado (para probar) | Acción |
@@ -33,6 +45,7 @@ Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no
 | Botón 1 | Enter, Z, 1, Espacio | Elegir |
 | Botón 2 | Escape, X, 2, Retroceso | Volver |
 | Botones 3 a 6 | 3 a 6 | Libres por ahora |
+| Palanca arriba (2 s, en el inicio) | Flecha arriba | Código secreto del juego |
 | Jugador 2: palanca | W A S D | Moverse (2P) |
 | Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
 | Jugador 2: botón 2 | G | Volver / salir del 2P |

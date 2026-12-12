@@ -26,6 +26,19 @@ import { attachInputs } from './input.js';
 import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
 import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
+import {
+  HOLD_UP_MS,
+  DIGIT_PAUSE_MS,
+  CHECK_PAUSE_MS,
+  MAX_DIGITS,
+  createCodeEntry,
+  codeTap,
+  codeTick,
+  enteredNumber,
+  tapsToDigit,
+  matchesRecentOrder,
+} from './secret.js';
+import { createGame } from './game.js';
 
 const root = document.getElementById('app');
 
@@ -406,7 +419,7 @@ function render() {
       root.innerHTML = renderSelect(now);
   }
   root.dataset.screen = state.screen;
-  music.setTrack(trackFor(state.screen));
+  music.setTrack(game ? 'trepada' : trackFor(state.screen));
 }
 
 function update(next) {
@@ -461,20 +474,160 @@ function clearP2MessageSoon() {
   }, 1500);
 }
 
+function kioskInput(input, player = 1) {
+  withSound(
+    input,
+    () => {
+      update(handleInput(state, input, Date.now(), player));
+      if (player === 2) clearP2MessageSoon();
+    },
+    player,
+  );
+}
+
 attachInputs(
   (input, player = 1) => {
     music.wake();
-    withSound(
-      input,
-      () => {
-        update(handleInput(state, input, Date.now(), player));
-        if (player === 2) clearP2MessageSoon();
-      },
-      player,
-    );
+    if (game) return game.input(input);
+    if (secret) return secretInput(input);
+    // En el inicio, ARRIBA se mantiene 2 s para el código secreto. Si se
+    // suelta antes, funciona como cualquier botón (arranca el pedido).
+    if (state.screen === 'attract' && input === 'up' && !setupOpen) {
+      clearTimeout(holdUp?.timer);
+      holdUp = { player, timer: setTimeout(openSecret, HOLD_UP_MS) };
+      return;
+    }
+    kioskInput(input, player);
   },
   window,
+  (input, player = 1) => {
+    if (game) return game.release(input);
+    if (input === 'up' && holdUp && holdUp.player === player) {
+      clearTimeout(holdUp.timer);
+      holdUp = null;
+      if (!secret && state.screen === 'attract') kioskInput('up', player);
+    }
+  },
 );
+
+// ---------- código secreto y juego escondido (ver secret.js y game.js) ----------
+
+let holdUp = null;
+let secret = null; // código que se está marcando
+let secretResult = null; // 'ok' | 'bad' (cartel antes de cerrar)
+let game = null;
+const muted = new URLSearchParams(location.search).get('sonido') === '0';
+
+// Pedidos de este kiosco de este mes y el anterior (alcanza para 24 h).
+function recentOrders() {
+  return storedMonths().slice(-2).flatMap(storedOrders);
+}
+
+function openSecret() {
+  holdUp = null;
+  if (game || state.screen !== 'attract') return;
+  secret = createCodeEntry(Date.now());
+  secretResult = null;
+  sound.play('coin');
+  renderSecret();
+}
+
+function closeSecret() {
+  secret = null;
+  secretResult = null;
+  renderSecret();
+}
+
+function secretInput(input) {
+  if (secretResult) return;
+  if (input === 'confirm') {
+    secret = codeTap(secret, Date.now());
+    sound.play('move');
+    renderSecret();
+  } else if (input === 'back') {
+    sound.play('back');
+    closeSecret();
+  }
+}
+
+setInterval(() => {
+  if (!secret || secretResult) return;
+  const now = Date.now();
+  const next = codeTick(secret, now);
+  if (next.digits.length > secret.digits.length) sound.play('confirm');
+  secret = next;
+  if (next.result === 'cancel') return closeSecret();
+  if (next.result === 'check') {
+    const ok = matchesRecentOrder(enteredNumber(next), recentOrders(), KIOSK_LETTER, now);
+    secretResult = ok ? 'ok' : 'bad';
+    sound.play(ok ? 'fanfare' : 'error');
+    setTimeout(ok ? openGame : closeSecret, ok ? 1500 : 1800);
+  }
+  renderSecret();
+}, 100);
+
+function renderSecret() {
+  let panel = document.getElementById('secret');
+  if (!secret) {
+    panel?.remove();
+    return;
+  }
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'secret';
+    document.body.appendChild(panel);
+  }
+  const now = Date.now();
+  const slots = Array.from({ length: MAX_DIGITS }, (_, i) => {
+    if (i < secret.digits.length) return `<span class="slot done">${secret.digits[i]}</span>`;
+    if (i === secret.digits.length && secret.taps > 0) return `<span class="slot typing">${tapsToDigit(secret.taps)}</span>`;
+    return `<span class="slot ${i === secret.digits.length ? 'next' : ''}">·</span>`;
+  }).join('');
+  // Barra de espera: llena = se cierra el dígito / se revisa el número.
+  let wait = 0;
+  if (secret.taps > 0) wait = (now - secret.lastTapAt) / DIGIT_PAUSE_MS;
+  else if (secret.digits.length) wait = (now - secret.committedAt) / CHECK_PAUSE_MS;
+  const status = {
+    ok: '<p class="secret-ok">¡CÓDIGO CORRECTO!</p>',
+    bad: '<p class="secret-bad">ESE NÚMERO NO VALE</p>',
+  }[secretResult];
+  panel.innerHTML = `
+    <div class="secret-card">
+      <div class="secret-kicker">CÓDIGO SECRETO</div>
+      <h2>MARCÁ TU NÚMERO DE PEDIDO</h2>
+      <div class="slots"><span class="slot letter">${esc(KIOSK_LETTER)}</span>${slots}</div>
+      ${
+        status ??
+        `<div class="secret-wait"><i style="width:${Math.min(100, Math.round(wait * 100))}%"></i></div>
+      <p class="secret-help"><span class="btn b1">1</span> TOCALO LAS VECES DEL NÚMERO (10 = 0) · ESPERÁ 2 SEG PARA EL SIGUIENTE</p>
+      <p class="secret-help"><span class="btn b2">2</span> SALIR</p>`
+      }
+    </div>`;
+}
+
+function openGame() {
+  closeSecret();
+  if (game) return;
+  const layer = document.createElement('div');
+  layer.id = 'game';
+  const canvas = document.createElement('canvas');
+  layer.appendChild(canvas);
+  document.body.appendChild(layer);
+  game = createGame({ canvas, win: window, onExit: closeGame, silent: muted });
+  render();
+}
+
+function closeGame() {
+  game?.stop();
+  game = null;
+  document.getElementById('game')?.remove();
+  state = { ...state, screen: 'attract', lastInputAt: Date.now() };
+  refreshMenu();
+  render();
+}
+
+// Para probar el juego sin código: kiosco.html?juego=1
+if (new URLSearchParams(location.search).get('juego') === '1') setTimeout(openGame, 0);
 
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;
@@ -777,4 +930,4 @@ document.addEventListener('click', (e) => {
 connectSavedFolder();
 
 // Para pruebas manuales desde la consola.
-window.__kiosk = { getState: () => state, getSales: () => ownSales };
+window.__kiosk = { getState: () => state, getSales: () => ownSales, openGame, inGame: () => Boolean(game) };
