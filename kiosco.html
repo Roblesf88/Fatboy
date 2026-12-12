@@ -2301,6 +2301,7 @@ function logoSvg(size = 320) {
 //   3. Después del último dígito, esperar 3 segundos (o marcar 3 dígitos):
 //      si coincide con un pedido de este kiosco de las últimas 24 horas,
 //      arranca el juego. Los ceros de adelante no hacen falta: A007 = 7.
+//      Cada pedido abre el juego una sola vez.
 //   El BOTÓN 2 cancela.
 
 const HOLD_UP_MS = 2000; // mantener arriba para entrar
@@ -2356,16 +2357,35 @@ function orderValue(number, letter) {
   return Number(m[2]);
 }
 
+/** Identidad de un pedido para marcarlo como usado (el número se repite tras 999). */
+const orderKey = (o) => `${o.number}|${o.at}`;
+
 /**
- * ¿El número marcado es un pedido reciente de este kiosco?
+ * Pedido reciente de este kiosco con ese número, o null.
  * @param {{number:string, at:string}[]} orders  pedidos guardados
  */
-function matchesRecentOrder(value, orders, letter, now) {
-  if (value == null || value <= 0) return false;
-  return orders.some((o) => {
+function findRecentOrder(value, orders, letter, now) {
+  if (value == null || value <= 0) return null;
+  const found = orders.filter((o) => {
     const at = Date.parse(o?.at);
     return orderValue(o?.number, letter) === value && Number.isFinite(at) && now - at >= -60_000 && now - at <= VALID_FOR_MS;
   });
+  return found.length ? found[found.length - 1] : null;
+}
+
+/** ¿El número marcado es un pedido reciente de este kiosco? */
+function matchesRecentOrder(value, orders, letter, now) {
+  return findRecentOrder(value, orders, letter, now) != null;
+}
+
+/**
+ * Revisa el código. Cada pedido abre el juego una sola vez.
+ * @returns {'ok'|'used'|'bad'}
+ */
+function checkCode(value, orders, letter, now, used = []) {
+  const order = findRecentOrder(value, orders, letter, now);
+  if (!order) return 'bad';
+  return used.includes(orderKey(order)) ? 'used' : 'ok';
 }
 
 // ---- src/game.js ----
@@ -2380,7 +2400,7 @@ function matchesRecentOrder(value, orders, letter, now) {
 // momento y música en music.js (pista "trepada").
 //
 //   Palanca ◀ ▶   caminar
-//   Botón 1 (o ▲) ¡pedo-salto! (también en el aire, mientras tenga pedos)
+//   Botón 1 (o ▲) ¡pedo-salto! Un segundo toque en el aire = doble pedo
 //   Botón 2       pausa / salir
 //
 // Se vuelve solo al inicio del kiosco tras EXIT_IDLE_MS sin tocar nada.
@@ -2392,7 +2412,8 @@ const PLAY_R = 360;
 const GRAVITY = 900;
 const MAX_GAS = 9;
 const EXIT_IDLE_MS = 20_000;
-const FART_COOLDOWN = 0.2;
+const FART_COOLDOWN = 0.12;
+const FARTS_PER_JUMP = 2; // pedo desde el piso + uno más en el aire
 const PX_PER_METER = 10;
 
 /** Impulso del pedo según cuántas burgers tiene en la panza. */
@@ -2407,7 +2428,7 @@ function walkSpeed(gas) {
 
 /** Tamaño del pibe: crece con cada burger. */
 function bodySize(gas) {
-  return { w: 11 + gas * 1.6, h: 17 + gas * 0.7 };
+  return { w: 10 + gas * 3, h: 17 + gas * 1.1 };
 }
 
 // Números al azar repetibles (para que los tests sean siempre iguales).
@@ -2427,7 +2448,7 @@ function createWorld(seed = Date.now()) {
     rand: rng(seed),
     time: 0,
     over: false,
-    player: { x: (PLAY_L + PLAY_R) / 2, y: 0, vx: 0, vy: 0, onGround: true, gas: 0, face: 1, hurt: 0, cooldown: 0, puff: 0 },
+    player: { x: (PLAY_L + PLAY_R) / 2, y: 0, vx: 0, vy: 0, onGround: true, gas: 0, face: 1, hurt: 0, cooldown: 0, puff: 0, airFarts: 0 },
     platforms: [{ x: PLAY_L, y: 0, w: PLAY_R - PLAY_L, vx: 0, floor: true }],
     burgers: [],
     enemies: [],
@@ -2459,12 +2480,12 @@ function generate(world) {
     const plat = { x, y, w, vx: moving ? (rand() < 0.5 ? -1 : 1) * (25 + rand() * 25) : 0 };
     world.platforms.push(plat);
     // Burger arriba de la plataforma (cada vez un poco menos).
-    if (rand() < Math.max(0.45, 0.75 - height / 8000)) {
+    if (rand() < Math.max(0.7, 0.95 - height / 8000)) {
       plat.burger = { x: x + w / 2, y: y - 6, plat };
       world.burgers.push(plat.burger);
     }
     // A veces una burger flotando en el aire.
-    if (rand() < 0.12) world.burgers.push({ x: PLAY_L + 12 + rand() * (PLAY_R - PLAY_L - 24), y: y + 22 });
+    if (rand() < 0.35) world.burgers.push({ x: PLAY_L + 12 + rand() * (PLAY_R - PLAY_L - 24), y: y + 22 });
     // Brócoli caminando en plataformas anchas, más arriba.
     if (height > 450 && w > 46 && !moving && rand() < Math.min(0.3, height / 5000)) {
       world.enemies.push({ plat, x: x + 8, vx: 22 + rand() * 14 });
@@ -2494,7 +2515,10 @@ function fart(world) {
     p.cooldown = FART_COOLDOWN;
     return;
   }
-  p.vy = -fartPower(p.gas);
+  if (p.airFarts >= FARTS_PER_JUMP) return;
+  // El segundo pedo en el aire suma al impulso que ya traía (llega más lejos).
+  p.vy = Math.min(p.vy, 0) * 0.45 - fartPower(p.gas);
+  p.airFarts += 1;
   world.events.push({ fart: p.gas });
   p.gas -= 1;
   p.onGround = false;
@@ -2565,6 +2589,7 @@ function stepWorld(world, held, pressed, dt) {
         p.vy = 0;
         p.onGround = true;
         p.on = plat;
+        p.airFarts = 0;
         break;
       }
     }
@@ -2700,7 +2725,7 @@ function drawKid(ctx, p, sy, time) {
   ctx.fillRect(x + w / 2 - 1, cy - 1 - armUp, 2.5, 4);
   // cabeza
   const hy = feet - h + 5;
-  ellipse(ctx, x, hy, 5 + p.gas * 0.25, 5, C.skin);
+  ellipse(ctx, x, hy, 5 + p.gas * 0.45, 5 + p.gas * 0.15, C.skin);
   // cachetes
   ellipse(ctx, x + p.face * 2.5, hy + 1.5, 1.4 + (p.puff > 0 ? 1 : 0), 1.1, '#ff8fb8');
   // ojos (cerrados con fuerza al tirar un pedo)
@@ -2715,7 +2740,7 @@ function drawKid(ctx, p, sy, time) {
   // gorra rosa con visera celeste
   ctx.fillStyle = C.pink;
   ctx.beginPath();
-  ctx.ellipse(x, hy - 2.5, 5.5 + p.gas * 0.25, 3.5, 0, Math.PI, 0);
+  ctx.ellipse(x, hy - 2.5, 5.5 + p.gas * 0.45, 3.5, 0, Math.PI, 0);
   ctx.fill();
   ctx.fillStyle = C.cyan;
   ctx.fillRect(p.face > 0 ? x + 2 : x - 8, hy - 3, 6, 1.6);
@@ -3613,13 +3638,29 @@ attachInputs(
 
 let holdUp = null;
 let secret = null; // código que se está marcando
-let secretResult = null; // 'ok' | 'bad' (cartel antes de cerrar)
+let secretResult = null; // 'ok' | 'bad' | 'used' (cartel antes de cerrar)
 let game = null;
 const muted = new URLSearchParams(location.search).get('sonido') === '0';
 
 // Pedidos de este kiosco de este mes y el anterior (alcanza para 24 h).
 function recentOrders() {
   return storedMonths().slice(-2).flatMap(storedOrders);
+}
+
+// Pedidos que ya abrieron el juego (cada uno vale una sola vez).
+const USED_KEY = `fatboy.juego.usados.${KIOSK_LETTER}`;
+function usedCodes() {
+  try {
+    const list = JSON.parse(localStorage.getItem(USED_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function markCodeUsed(order) {
+  try {
+    localStorage.setItem(USED_KEY, JSON.stringify([...usedCodes(), orderKey(order)].slice(-300)));
+  } catch {}
 }
 
 function openSecret() {
@@ -3657,8 +3698,11 @@ setInterval(() => {
   secret = next;
   if (next.result === 'cancel') return closeSecret();
   if (next.result === 'check') {
-    const ok = matchesRecentOrder(enteredNumber(next), recentOrders(), KIOSK_LETTER, now);
-    secretResult = ok ? 'ok' : 'bad';
+    const value = enteredNumber(next);
+    const orders = recentOrders();
+    secretResult = checkCode(value, orders, KIOSK_LETTER, now, usedCodes());
+    const ok = secretResult === 'ok';
+    if (ok) markCodeUsed(findRecentOrder(value, orders, KIOSK_LETTER, now));
     sound.play(ok ? 'fanfare' : 'error');
     setTimeout(ok ? openGame : closeSecret, ok ? 1500 : 1800);
   }
@@ -3689,6 +3733,7 @@ function renderSecret() {
   const status = {
     ok: '<p class="secret-ok">¡CÓDIGO CORRECTO!</p>',
     bad: '<p class="secret-bad">ESE NÚMERO NO VALE</p>',
+    used: '<p class="secret-bad">ESE PEDIDO YA JUGÓ</p>',
   }[secretResult];
   panel.innerHTML = `
     <div class="secret-card">

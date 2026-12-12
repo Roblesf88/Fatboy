@@ -8,6 +8,7 @@
 //   3. Después del último dígito, esperar 3 segundos (o marcar 3 dígitos):
 //      si coincide con un pedido de este kiosco de las últimas 24 horas,
 //      arranca el juego. Los ceros de adelante no hacen falta: A007 = 7.
+//      Cada pedido abre el juego una sola vez.
 //   El BOTÓN 2 cancela.
 
 export const HOLD_UP_MS = 2000; // mantener arriba para entrar
@@ -63,14 +64,33 @@ export function orderValue(number, letter) {
   return Number(m[2]);
 }
 
+/** Identidad de un pedido para marcarlo como usado (el número se repite tras 999). */
+export const orderKey = (o) => `${o.number}|${o.at}`;
+
 /**
- * ¿El número marcado es un pedido reciente de este kiosco?
+ * Pedido reciente de este kiosco con ese número, o null.
  * @param {{number:string, at:string}[]} orders  pedidos guardados
  */
-export function matchesRecentOrder(value, orders, letter, now) {
-  if (value == null || value <= 0) return false;
-  return orders.some((o) => {
+export function findRecentOrder(value, orders, letter, now) {
+  if (value == null || value <= 0) return null;
+  const found = orders.filter((o) => {
     const at = Date.parse(o?.at);
     return orderValue(o?.number, letter) === value && Number.isFinite(at) && now - at >= -60_000 && now - at <= VALID_FOR_MS;
   });
+  return found.length ? found[found.length - 1] : null;
+}
+
+/** ¿El número marcado es un pedido reciente de este kiosco? */
+export function matchesRecentOrder(value, orders, letter, now) {
+  return findRecentOrder(value, orders, letter, now) != null;
+}
+
+/**
+ * Revisa el código. Cada pedido abre el juego una sola vez.
+ * @returns {'ok'|'used'|'bad'}
+ */
+export function checkCode(value, orders, letter, now, used = []) {
+  const order = findRecentOrder(value, orders, letter, now);
+  if (!order) return 'bad';
+  return used.includes(orderKey(order)) ? 'used' : 'ok';
 }

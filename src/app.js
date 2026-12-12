@@ -36,7 +36,9 @@ import {
   codeTick,
   enteredNumber,
   tapsToDigit,
-  matchesRecentOrder,
+  findRecentOrder,
+  checkCode,
+  orderKey,
 } from './secret.js';
 import { createGame } from './game.js';
 
@@ -514,13 +516,29 @@ attachInputs(
 
 let holdUp = null;
 let secret = null; // código que se está marcando
-let secretResult = null; // 'ok' | 'bad' (cartel antes de cerrar)
+let secretResult = null; // 'ok' | 'bad' | 'used' (cartel antes de cerrar)
 let game = null;
 const muted = new URLSearchParams(location.search).get('sonido') === '0';
 
 // Pedidos de este kiosco de este mes y el anterior (alcanza para 24 h).
 function recentOrders() {
   return storedMonths().slice(-2).flatMap(storedOrders);
+}
+
+// Pedidos que ya abrieron el juego (cada uno vale una sola vez).
+const USED_KEY = `fatboy.juego.usados.${KIOSK_LETTER}`;
+function usedCodes() {
+  try {
+    const list = JSON.parse(localStorage.getItem(USED_KEY));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+function markCodeUsed(order) {
+  try {
+    localStorage.setItem(USED_KEY, JSON.stringify([...usedCodes(), orderKey(order)].slice(-300)));
+  } catch {}
 }
 
 function openSecret() {
@@ -558,8 +576,11 @@ setInterval(() => {
   secret = next;
   if (next.result === 'cancel') return closeSecret();
   if (next.result === 'check') {
-    const ok = matchesRecentOrder(enteredNumber(next), recentOrders(), KIOSK_LETTER, now);
-    secretResult = ok ? 'ok' : 'bad';
+    const value = enteredNumber(next);
+    const orders = recentOrders();
+    secretResult = checkCode(value, orders, KIOSK_LETTER, now, usedCodes());
+    const ok = secretResult === 'ok';
+    if (ok) markCodeUsed(findRecentOrder(value, orders, KIOSK_LETTER, now));
     sound.play(ok ? 'fanfare' : 'error');
     setTimeout(ok ? openGame : closeSecret, ok ? 1500 : 1800);
   }
@@ -590,6 +611,7 @@ function renderSecret() {
   const status = {
     ok: '<p class="secret-ok">¡CÓDIGO CORRECTO!</p>',
     bad: '<p class="secret-bad">ESE NÚMERO NO VALE</p>',
+    used: '<p class="secret-bad">ESE PEDIDO YA JUGÓ</p>',
   }[secretResult];
   panel.innerHTML = `
     <div class="secret-card">

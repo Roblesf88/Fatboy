@@ -9,7 +9,7 @@
 // momento y música en music.js (pista "trepada").
 //
 //   Palanca ◀ ▶   caminar
-//   Botón 1 (o ▲) ¡pedo-salto! (también en el aire, mientras tenga pedos)
+//   Botón 1 (o ▲) ¡pedo-salto! Un segundo toque en el aire = doble pedo
 //   Botón 2       pausa / salir
 //
 // Se vuelve solo al inicio del kiosco tras EXIT_IDLE_MS sin tocar nada.
@@ -21,7 +21,8 @@ export const PLAY_R = 360;
 export const GRAVITY = 900;
 export const MAX_GAS = 9;
 export const EXIT_IDLE_MS = 20_000;
-const FART_COOLDOWN = 0.2;
+const FART_COOLDOWN = 0.12;
+export const FARTS_PER_JUMP = 2; // pedo desde el piso + uno más en el aire
 const PX_PER_METER = 10;
 
 /** Impulso del pedo según cuántas burgers tiene en la panza. */
@@ -36,7 +37,7 @@ export function walkSpeed(gas) {
 
 /** Tamaño del pibe: crece con cada burger. */
 export function bodySize(gas) {
-  return { w: 11 + gas * 1.6, h: 17 + gas * 0.7 };
+  return { w: 10 + gas * 3, h: 17 + gas * 1.1 };
 }
 
 // Números al azar repetibles (para que los tests sean siempre iguales).
@@ -56,7 +57,7 @@ export function createWorld(seed = Date.now()) {
     rand: rng(seed),
     time: 0,
     over: false,
-    player: { x: (PLAY_L + PLAY_R) / 2, y: 0, vx: 0, vy: 0, onGround: true, gas: 0, face: 1, hurt: 0, cooldown: 0, puff: 0 },
+    player: { x: (PLAY_L + PLAY_R) / 2, y: 0, vx: 0, vy: 0, onGround: true, gas: 0, face: 1, hurt: 0, cooldown: 0, puff: 0, airFarts: 0 },
     platforms: [{ x: PLAY_L, y: 0, w: PLAY_R - PLAY_L, vx: 0, floor: true }],
     burgers: [],
     enemies: [],
@@ -88,12 +89,12 @@ function generate(world) {
     const plat = { x, y, w, vx: moving ? (rand() < 0.5 ? -1 : 1) * (25 + rand() * 25) : 0 };
     world.platforms.push(plat);
     // Burger arriba de la plataforma (cada vez un poco menos).
-    if (rand() < Math.max(0.45, 0.75 - height / 8000)) {
+    if (rand() < Math.max(0.7, 0.95 - height / 8000)) {
       plat.burger = { x: x + w / 2, y: y - 6, plat };
       world.burgers.push(plat.burger);
     }
     // A veces una burger flotando en el aire.
-    if (rand() < 0.12) world.burgers.push({ x: PLAY_L + 12 + rand() * (PLAY_R - PLAY_L - 24), y: y + 22 });
+    if (rand() < 0.35) world.burgers.push({ x: PLAY_L + 12 + rand() * (PLAY_R - PLAY_L - 24), y: y + 22 });
     // Brócoli caminando en plataformas anchas, más arriba.
     if (height > 450 && w > 46 && !moving && rand() < Math.min(0.3, height / 5000)) {
       world.enemies.push({ plat, x: x + 8, vx: 22 + rand() * 14 });
@@ -123,7 +124,10 @@ function fart(world) {
     p.cooldown = FART_COOLDOWN;
     return;
   }
-  p.vy = -fartPower(p.gas);
+  if (p.airFarts >= FARTS_PER_JUMP) return;
+  // El segundo pedo en el aire suma al impulso que ya traía (llega más lejos).
+  p.vy = Math.min(p.vy, 0) * 0.45 - fartPower(p.gas);
+  p.airFarts += 1;
   world.events.push({ fart: p.gas });
   p.gas -= 1;
   p.onGround = false;
@@ -194,6 +198,7 @@ export function stepWorld(world, held, pressed, dt) {
         p.vy = 0;
         p.onGround = true;
         p.on = plat;
+        p.airFarts = 0;
         break;
       }
     }
@@ -329,7 +334,7 @@ function drawKid(ctx, p, sy, time) {
   ctx.fillRect(x + w / 2 - 1, cy - 1 - armUp, 2.5, 4);
   // cabeza
   const hy = feet - h + 5;
-  ellipse(ctx, x, hy, 5 + p.gas * 0.25, 5, C.skin);
+  ellipse(ctx, x, hy, 5 + p.gas * 0.45, 5 + p.gas * 0.15, C.skin);
   // cachetes
   ellipse(ctx, x + p.face * 2.5, hy + 1.5, 1.4 + (p.puff > 0 ? 1 : 0), 1.1, '#ff8fb8');
   // ojos (cerrados con fuerza al tirar un pedo)
@@ -344,7 +349,7 @@ function drawKid(ctx, p, sy, time) {
   // gorra rosa con visera celeste
   ctx.fillStyle = C.pink;
   ctx.beginPath();
-  ctx.ellipse(x, hy - 2.5, 5.5 + p.gas * 0.25, 3.5, 0, Math.PI, 0);
+  ctx.ellipse(x, hy - 2.5, 5.5 + p.gas * 0.45, 3.5, 0, Math.PI, 0);
   ctx.fill();
   ctx.fillStyle = C.cyan;
   ctx.fillRect(p.face > 0 ? x + 2 : x - 8, hy - 3, 6, 1.6);

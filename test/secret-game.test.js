@@ -105,3 +105,32 @@ test('juego: con pedos se puede subir de plataforma en plataforma', () => {
   for (let i = 0; i < 60 * 3; i++, t++) stepWorld(w, new Set(), i % 40 === 0 ? ['confirm'] : [], 1 / 60);
   assert.ok(w.best > 100, `subió ${w.best}px`);
 });
+
+test('código: cada pedido abre el juego una sola vez', async () => {
+  const { checkCode, orderKey } = await import('../src/secret.js');
+  const now = Date.parse('2026-12-12T20:00:00Z');
+  const orders = [{ number: 'A007', at: '2026-12-12T19:30:00Z' }];
+  assert.equal(checkCode(7, orders, 'A', now, []), 'ok');
+  assert.equal(checkCode(7, orders, 'A', now, [orderKey(orders[0])]), 'used');
+  assert.equal(checkCode(8, orders, 'A', now, []), 'bad');
+});
+
+test('juego: doble pedo (dos toques en el aire) y nada más hasta aterrizar', () => {
+  const w = createWorld(5);
+  w.burgers = [];
+  w.player.gas = 5;
+  stepWorld(w, new Set(), ['confirm'], 1 / 60);
+  const first = w.player.vy;
+  for (let i = 0; i < 10; i++) stepWorld(w, new Set(), [], 1 / 60);
+  stepWorld(w, new Set(), ['confirm'], 1 / 60);
+  assert.equal(w.player.gas, 3);
+  assert.ok(w.player.vy < first, 'el segundo pedo empuja más');
+  for (let i = 0; i < 10; i++) stepWorld(w, new Set(), [], 1 / 60);
+  stepWorld(w, new Set(), ['confirm'], 1 / 60);
+  assert.equal(w.player.gas, 3, 'el tercero no sale');
+});
+
+test('juego: cada burger lo pone visiblemente más gordo', async () => {
+  const { bodySize } = await import('../src/game.js');
+  for (let g = 0; g < MAX_GAS; g++) assert.ok(bodySize(g + 1).w - bodySize(g).w >= 3);
+});
