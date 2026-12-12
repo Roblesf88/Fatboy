@@ -59,11 +59,21 @@ export function startingPrice(burger) {
   return Math.min(...sizeOptions(burger).map((s) => burgerPrice(burger, s.id)));
 }
 
+// Artículos con stock (`stockLeft`, ver stock.js): lo que ya está en el
+// carrito también cuenta, así no se pide más de lo que queda.
+function limitByStock(items, cart, field) {
+  return items.map((item) => {
+    if (item.stockLeft == null || item.available === false) return item;
+    const taken = cart.filter((c) => c[field] === item.id).length;
+    return item.stockLeft - taken > 0 ? item : { ...item, available: false };
+  });
+}
+
 export function optionsFor(state) {
   const { menu, screen, draft } = state;
   switch (screen) {
     case 'select':
-      return menu.burgers;
+      return limitByStock(menu.burgers, state.cart, 'burgerId');
     case 'size':
       return sizeOptions(findBurger(menu, draft.burgerId)).map((s) => ({
         ...s,
@@ -71,9 +81,9 @@ export function optionsFor(state) {
         available: true,
       }));
     case 'side':
-      return menu.sides;
+      return limitByStock(menu.sides, state.cart, 'sideId');
     case 'drink':
-      return menu.drinks;
+      return limitByStock(menu.drinks, state.cart, 'drinkId');
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,

@@ -19,8 +19,8 @@ export const KIOSKS = [
 ];
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/menu.js', 'src/menu-store.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
-const DASHBOARD_MODULES = ['src/menu.js', 'src/menu-store.js', 'src/kiosk.js', 'src/burger-art.js', 'src/dashboard.js'];
+const MODULES = ['src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const DASHBOARD_MODULES = ['src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/burger-art.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
 
 function stripModuleSyntax(source) {

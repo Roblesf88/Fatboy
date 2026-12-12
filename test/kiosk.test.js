@@ -44,9 +44,9 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
   assert.deepEqual(optionsFor(s).map((o) => o.id), ['simple', 'doble', 'triple']);
   s = press(s, 'down', 'confirm'); // doble
   assert.equal(s.screen, 'side');
-  s = press(s, 'down', 'confirm'); // papas spicy
+  s = press(s, 'confirm'); // papas spicy ("Ninguno" está al final)
   assert.equal(s.screen, 'drink');
-  s = press(s, 'down', 'confirm'); // cola
+  s = press(s, 'confirm'); // cola
   assert.equal(s.screen, 'cart');
   assert.deepEqual(s.cart, [{ burgerId: 'bacon', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' }]);
   assert.equal(cartTotal(s), 3 * MISSING_PRICE);
@@ -101,7 +101,7 @@ test('acompañamiento o bebida sin stock no avanza', () => {
   const menu = clone(MENU);
   menu.sides.find((x) => x.id === 'boniato').available = false;
   let s = press(createState(menu), 'confirm', 'confirm', 'confirm'); // side
-  s = press(s, 'down', 'down', 'down', 'confirm'); // boniato
+  s = press(s, 'down', 'down', 'confirm'); // boniato
   assert.equal(s.screen, 'side');
   assert.match(s.message, /sin stock/);
 });

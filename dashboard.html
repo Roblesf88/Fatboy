@@ -179,6 +179,16 @@ b { color: var(--ink); }
   .row { flex-direction: column; align-items: stretch; }
 }
 
+/* stock */
+.stock-box { display: flex; flex-direction: column; gap: 8px; width: 170px; }
+.stock-box .stock { min-width: 0; width: 100%; }
+.stock-field input { text-align: center; font-family: var(--font-display) !important; font-size: 1.15rem !important; }
+.stock-field small { font-size: 0.75rem; font-weight: 700; color: var(--muted); text-align: center; }
+.stock-field small.zero { color: var(--yellow); }
+.notice { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(63, 216, 255, 0.12); color: var(--cyan); font-weight: 700; }
+.row { align-items: flex-start; }
+.row > .field.grow { margin-top: 0; }
+
 </style>
   </head>
   <body>
@@ -198,6 +208,8 @@ b { color: var(--ink); }
 //     image         ruta o URL de la foto; null = ilustración generada
 //   Productos de precio único (nuggets, acompañamientos, bebidas)
 //     price, available, image
+//   Todos pueden tener stock (unidades cargadas desde el dashboard) y
+//   stockSetAt (cuándo se cargó). Sin stock = sin límite.
 //
 // Valores que todavía no tenemos: 99999 (a cargar desde el dashboard).
 // Los recargos desconocidos quedan en 0 %, así simple/doble/triple muestran
@@ -319,20 +331,21 @@ const MENU = {
     },
   ],
   sides: [
-    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
     { id: 'papas-spicy', name: 'Papas spicy', price: MISSING_PRICE, image: null, available: true },
     { id: 'papas', name: 'Papas sin picante', price: MISSING_PRICE, image: null, available: true },
     { id: 'boniato', name: 'Boniato', price: MISSING_PRICE, image: null, available: true },
     { id: 'aros-cebolla', name: 'Aros de cebolla', price: MISSING_PRICE, image: null, available: true },
+    // "Ninguno" va siempre al final.
+    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
   ],
   drinks: [
-    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
     { id: 'cola', name: 'Cola', price: MISSING_PRICE, image: null, available: true },
     { id: 'lima', name: 'Lima', price: MISSING_PRICE, image: null, available: true },
     { id: 'naranja', name: 'Naranja', price: MISSING_PRICE, image: null, available: true },
     { id: 'pomelo', name: 'Pomelo', price: MISSING_PRICE, image: null, available: true },
     { id: 'agua', name: 'Agua', price: MISSING_PRICE, image: null, available: true },
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
+    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
   ],
 };
 
@@ -381,6 +394,19 @@ function cleanImage(value) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/** Stock: vacío = sin límite (null); si no, unidades enteras >= 0. */
+function cleanStock(value) {
+  if (value === '' || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+function withStock(out, item) {
+  const stock = cleanStock(item.stock);
+  if (stock == null) return out;
+  return { ...out, stock, stockSetAt: typeof item.stockSetAt === 'string' ? item.stockSetAt : '' };
+}
+
 function cleanColor(value) {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : '#ff3fa4';
 }
@@ -405,23 +431,29 @@ function cleanBurger(b) {
     available: b.available !== false,
   };
   // Precio único (como los nuggets): sin simple / doble / triple.
-  if (b.price != null && b.basePrice == null) return { ...base, price: cleanPrice(b.price) };
-  return {
-    ...base,
-    basePrice: cleanPrice(b.basePrice),
-    upcharge: { doble: cleanPercent(b.upcharge?.doble), triple: cleanPercent(b.upcharge?.triple) },
-  };
+  if (b.price != null && b.basePrice == null) return withStock({ ...base, price: cleanPrice(b.price) }, b);
+  return withStock(
+    {
+      ...base,
+      basePrice: cleanPrice(b.basePrice),
+      upcharge: { doble: cleanPercent(b.upcharge?.doble), triple: cleanPercent(b.upcharge?.triple) },
+    },
+    b,
+  );
 }
 
 function cleanSimple(item, noneId) {
   if (item.id === noneId) return { id: noneId, name: cleanText(item.name) || 'Ninguno', price: 0, image: null, available: true };
-  return {
-    id: cleanText(item.id),
-    name: cleanText(item.name, 'Sin nombre') || 'Sin nombre',
-    price: cleanPrice(item.price),
-    image: cleanImage(item.image),
-    available: item.available !== false,
-  };
+  return withStock(
+    {
+      id: cleanText(item.id),
+      name: cleanText(item.name, 'Sin nombre') || 'Sin nombre',
+      price: cleanPrice(item.price),
+      image: cleanImage(item.image),
+      available: item.available !== false,
+    },
+    item,
+  );
 }
 
 function uniqueIds(items) {
@@ -437,7 +469,7 @@ function uniqueIds(items) {
 
 /**
  * Deja un menú listo para el kiosco: precios faltantes en 99999, ids únicos y
- * siempre la opción "Ninguno" / "Ninguna" primero. Si falta una categoría
+ * siempre la opción "Ninguno" / "Ninguna" al final. Si falta una categoría
  * entera se toma de `fallback`.
  */
 function normalizeMenu(data, fallback) {
@@ -452,7 +484,7 @@ function normalizeMenu(data, fallback) {
     const items = pick(key).filter(Boolean).map((i) => cleanSimple(i, noneId));
     const none = items.find((i) => i.id === noneId) ?? cleanSimple(fromFallback, noneId);
     const rest = uniqueIds(items.filter((i) => i.id !== noneId)).map((i) => (i.id === noneId ? { ...i, id: `${noneId}-2` } : i));
-    return [none, ...rest];
+    return [...rest, none];
   };
 
   return { burgers, sides: simple('sides'), drinks: simple('drinks') };
@@ -468,9 +500,12 @@ function slugify(name) {
     .slice(0, 40);
 }
 
-/** Texto completo de `menu-datos.js`. */
-function serializeMenu(menu, savedAt = new Date().toISOString()) {
-  const data = { version: 1, savedAt, ...menu };
+/**
+ * Texto completo de `menu-datos.js`. `settings.orderReset` (fecha) le avisa a
+ * los kioscos que reinicien la numeración de pedidos.
+ */
+function serializeMenu(menu, savedAt = new Date().toISOString(), settings = {}) {
+  const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, ...menu };
   return (
     '// Menú del kiosco FATBOY. Lo escribe dashboard.html: no hace falta editarlo a mano.\n' +
     `window.${MENU_GLOBAL} = ${JSON.stringify(data, null, 1)};\n`
@@ -492,6 +527,113 @@ function parseMenuFile(text) {
 /** Huella del contenido, para saber si el menú cambió (sin la fecha). */
 function menuFingerprint(menu) {
   return JSON.stringify({ burgers: menu.burgers, sides: menu.sides, drinks: menu.drinks });
+}
+
+/** Ajustes guardados junto al menú. */
+function readSettings(data) {
+  return { orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null };
+}
+
+// ---- src/stock.js ----
+// Stock por artículo.
+//
+// En el dashboard se carga cuántas unidades hay (`stock`) y la hora en que se
+// cargaron (`stockSetAt`). Cada kiosco cuenta lo que vende de ese stock y lo
+// guarda en su propio archivo, `ventas-A.js` o `ventas-B.js`, en la carpeta
+// del kiosco. Lo que queda = stock - ventas de todos los kioscos. Al llegar a
+// 0 el artículo aparece agotado solo.
+//
+// Las ventas se cuentan por "carga": si en el dashboard se vuelve a cargar el
+// stock, cambia `stockSetAt` y la cuenta arranca de cero.
+
+const SALES_GLOBAL = 'FATBOY_VENTAS';
+const KIOSK_LETTERS = ['A', 'B'];
+const salesFile = (letter) => `ventas-${letter}.js`;
+
+function stockKey(category, id) {
+  return `${category}:${id}`;
+}
+
+/** Ventas de un kiosco: { sold: { "sides:papas": { stamp, count } } } */
+function emptySales() {
+  return { sold: {} };
+}
+
+function stockItems(menu, item) {
+  const out = [];
+  const burger = menu.burgers.find((b) => b.id === item.burgerId);
+  const side = menu.sides.find((s) => s.id === item.sideId);
+  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  if (burger) out.push(['burgers', burger]);
+  if (side) out.push(['sides', side]);
+  if (drink) out.push(['drinks', drink]);
+  return out.filter(([, i]) => i.stock != null);
+}
+
+/** Suma al registro las unidades vendidas en un pedido. */
+function recordSale(sales, menu, orderItems) {
+  const sold = { ...(sales?.sold ?? {}) };
+  for (const orderItem of orderItems) {
+    for (const [cat, item] of stockItems(menu, orderItem)) {
+      const key = stockKey(cat, item.id);
+      const stamp = item.stockSetAt ?? '';
+      const prev = sold[key]?.stamp === stamp ? sold[key].count : 0;
+      sold[key] = { stamp, count: prev + 1 };
+    }
+  }
+  return { sold };
+}
+
+/** Unidades vendidas de un artículo, sumando todos los kioscos. */
+function soldCount(allSales, category, item) {
+  const key = stockKey(category, item.id);
+  const stamp = item.stockSetAt ?? '';
+  let total = 0;
+  for (const sales of Object.values(allSales ?? {})) {
+    const entry = sales?.sold?.[key];
+    if (entry && entry.stamp === stamp && Number.isFinite(entry.count)) total += entry.count;
+  }
+  return total;
+}
+
+function stockLeft(allSales, category, item) {
+  if (item.stock == null) return null;
+  return Math.max(0, item.stock - soldCount(allSales, category, item));
+}
+
+/**
+ * Menú que usa el kiosco: cada artículo con stock lleva `stockLeft`
+ * (lo que queda) y, si llegó a 0, `available: false`.
+ */
+function applyStock(menu, allSales) {
+  const map = (category) =>
+    menu[category].map((item) => {
+      const left = stockLeft(allSales, category, item);
+      if (left == null) return item;
+      return { ...item, stockLeft: left, available: item.available !== false && left > 0 };
+    });
+  return { ...menu, burgers: map('burgers'), sides: map('sides'), drinks: map('drinks') };
+}
+
+/** Texto de `ventas-X.js`. */
+function serializeSales(letter, sales, savedAt = new Date().toISOString()) {
+  const data = { kiosk: letter, savedAt, sold: sales.sold };
+  return (
+    `// Ventas con stock del kiosco ${letter}. Lo escribe el kiosco: no editar.\n` +
+    `(window.${SALES_GLOBAL} = window.${SALES_GLOBAL} || {})[${JSON.stringify(letter)}] = ${JSON.stringify(data)};\n`
+  );
+}
+
+function parseSalesFile(text) {
+  const start = text.indexOf('= {');
+  const end = text.lastIndexOf('}');
+  if (start === -1 || end <= start) return null;
+  try {
+    const data = JSON.parse(text.slice(start + 2, end + 1));
+    return data && typeof data.sold === 'object' ? { sold: data.sold } : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---- src/kiosk.js ----
@@ -555,11 +697,21 @@ function startingPrice(burger) {
   return Math.min(...sizeOptions(burger).map((s) => burgerPrice(burger, s.id)));
 }
 
+// Artículos con stock (`stockLeft`, ver stock.js): lo que ya está en el
+// carrito también cuenta, así no se pide más de lo que queda.
+function limitByStock(items, cart, field) {
+  return items.map((item) => {
+    if (item.stockLeft == null || item.available === false) return item;
+    const taken = cart.filter((c) => c[field] === item.id).length;
+    return item.stockLeft - taken > 0 ? item : { ...item, available: false };
+  });
+}
+
 function optionsFor(state) {
   const { menu, screen, draft } = state;
   switch (screen) {
     case 'select':
-      return menu.burgers;
+      return limitByStock(menu.burgers, state.cart, 'burgerId');
     case 'size':
       return sizeOptions(findBurger(menu, draft.burgerId)).map((s) => ({
         ...s,
@@ -567,9 +719,9 @@ function optionsFor(state) {
         available: true,
       }));
     case 'side':
-      return menu.sides;
+      return limitByStock(menu.sides, state.cart, 'sideId');
     case 'drink':
-      return menu.drinks;
+      return limitByStock(menu.drinks, state.cart, 'drinkId');
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,
@@ -881,6 +1033,7 @@ function logoSvg(size = 320) {
 
 
 
+
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
 const LOCK_AFTER_MS = 5 * 60_000;
@@ -908,6 +1061,9 @@ const ui = {
   saveError: '',
   savedAt: null,
   lastActivity: Date.now(),
+  orderReset: null, // fecha del último "reiniciar numeración"
+  sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
+  notice: '',
 };
 
 const esc = (s) =>
@@ -1070,6 +1226,7 @@ async function openFolder() {
     const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
     const data = parseMenuFile(await file.text());
     ui.menu = normalizeMenu(data, MENU);
+    ui.orderReset = readSettings(data).orderReset;
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -1079,8 +1236,55 @@ async function openFolder() {
     render();
     return saveNow();
   }
+  await readSales();
   ui.screen = 'editor';
   render();
+}
+
+// Lee ventas-A.js y ventas-B.js para mostrar cuánto stock queda.
+async function readSales() {
+  if (!ui.dir) return;
+  for (const letter of KIOSK_LETTERS) {
+    try {
+      const file = await (await ui.dir.getFileHandle(salesFile(letter))).getFile();
+      const sales = parseSalesFile(await file.text());
+      if (sales) ui.sales[letter] = sales;
+    } catch {}
+  }
+}
+
+function leftFor(cat, item) {
+  return stockLeft(ui.sales, cat, item);
+}
+
+function leftText(cat, item) {
+  const left = leftFor(cat, item);
+  if (left == null) return 'Vacío = sin límite';
+  if (left === 0) return 'AGOTADO: se pausó solo';
+  return `Quedan ${left}`;
+}
+
+setInterval(async () => {
+  if (ui.screen !== 'editor' || !ui.dir) return;
+  await readSales();
+  for (const card of root.querySelectorAll('[data-idx]')) {
+    const item = list()[Number(card.dataset.idx)];
+    const out = card.querySelector('[data-left]');
+    if (!item || !out) continue;
+    out.textContent = leftText(ui.tab, item);
+    out.classList.toggle('zero', leftFor(ui.tab, item) === 0);
+    card.classList.toggle('is-paused', item.available === false || leftFor(ui.tab, item) === 0);
+  }
+  renderStatus();
+}, 10_000);
+
+function resetNumbering() {
+  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001.')) return;
+  ui.orderReset = new Date().toISOString();
+  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001.';
+  renderEditor();
+  if (canUseFolder) saveNow();
+  else scheduleSave();
 }
 
 // ---------- guardar ----------
@@ -1107,7 +1311,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -1121,7 +1325,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU))], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -1138,6 +1342,7 @@ async function loadFromFile(file) {
   const data = parseMenuFile(await file.text());
   if (!data) return window.alert('Ese archivo no es un menu-datos.js válido.');
   ui.menu = normalizeMenu(data, MENU);
+  ui.orderReset = readSettings(data).orderReset;
   renderEditor();
   scheduleSave();
 }
@@ -1191,10 +1396,13 @@ function addItem() {
           available: true,
         }
       : { id, name: tab.newName, price: MISSING_PRICE, image: null, available: true };
-  list(cat).push(item);
+  // Antes de "Ninguno", que siempre va al final.
+  const items = list(cat);
+  const at = items.length > 0 && isNone(cat, items.at(-1)) ? items.length - 1 : items.length;
+  items.splice(at, 0, item);
   renderEditor();
   scheduleSave();
-  const input = root.querySelector(`[data-idx="${list(cat).length - 1}"] input[data-field="name"]`);
+  const input = root.querySelector(`[data-idx="${at}"] input[data-field="name"]`);
   input?.scrollIntoView({ block: 'center' });
   input?.select();
 }
@@ -1216,6 +1424,18 @@ function setField(item, field, value) {
     case 'color':
       item.color = value;
       break;
+    case 'stock': {
+      // Cargar stock arranca la cuenta de ventas de cero.
+      const stock = cleanStock(value);
+      if (stock == null) {
+        delete item.stock;
+        delete item.stockSetAt;
+      } else {
+        item.stock = stock;
+        item.stockSetAt = new Date().toISOString();
+      }
+      break;
+    }
     default:
       if (field.startsWith('stat-')) item.stats = { ...item.stats, [field.slice(5)]: Number(value) };
   }
@@ -1317,7 +1537,10 @@ function renderStatus() {
 function countsHtml() {
   const all = [...ui.menu.burgers, ...ui.menu.sides, ...ui.menu.drinks];
   const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
-  const paused = all.filter((i) => i.available === false).length;
+  const paused = ['burgers', 'sides', 'drinks'].reduce(
+    (n, cat) => n + ui.menu[cat].filter((i) => i.available === false || leftFor(cat, i) === 0).length,
+    0,
+  );
   return `
     <span class="count ${paused ? 'paused' : ''}">${paused} pausado${paused === 1 ? '' : 's'}</span>
     <span class="count ${missing ? 'missing' : ''}">${missing} sin precio</span>`;
@@ -1388,27 +1611,35 @@ function burgerExtras(b) {
 function itemCard(item, idx, cat) {
   const items = list(cat);
   if (isNone(cat, item)) {
-    return `<li class="card none-card">"${esc(item.name)}" siempre aparece primero y vale $0.</li>`;
+    return `<li class="card none-card">"${esc(item.name)}" siempre aparece al final y vale $0.</li>`;
   }
   const burger = cat === 'burgers';
-  const firstMovable = items.findIndex((i) => !isNone(cat, i));
+  const lastMovable = items.findLastIndex((i) => !isNone(cat, i));
+  const soldOut = leftFor(cat, item) === 0;
   return `
-    <li class="card ${item.available === false ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
+    <li class="card ${item.available === false || soldOut ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
       ${thumb(item, cat)}
       <div class="card-main">
         <div class="row">
           <label class="field grow"><span>Nombre</span><input type="text" maxlength="60" data-field="name" value="${esc(item.name)}"></label>
-          <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
-            ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
-          </button>
+          <div class="stock-box">
+            <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
+              ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
+            </button>
+            <label class="field stock-field">
+              <span>Stock</span>
+              <input type="number" min="0" step="1" inputmode="numeric" data-field="stock" value="${item.stock ?? ''}" placeholder="sin límite">
+              <small data-left class="${soldOut ? 'zero' : ''}">${esc(leftText(cat, item))}</small>
+            </label>
+          </div>
         </div>
         ${burger ? `<label class="field"><span>Descripción</span><input type="text" maxlength="100" data-field="tagline" value="${esc(item.tagline)}"></label>` : ''}
         ${burger ? burgerPrices(item) : `<div class="prices">${priceInput('price', item.price, 'Precio')}</div>`}
         ${burger ? burgerExtras(item) : ''}
       </div>
       <div class="card-side">
-        <button class="icon" data-action="up" title="Subir" ${idx <= firstMovable ? 'disabled' : ''}>▲</button>
-        <button class="icon" data-action="down" title="Bajar" ${idx === items.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="icon" data-action="up" title="Subir" ${idx === 0 ? 'disabled' : ''}>▲</button>
+        <button class="icon" data-action="down" title="Bajar" ${idx >= lastMovable ? 'disabled' : ''}>▼</button>
         <button class="icon danger" data-action="delete" title="Borrar">✕</button>
       </div>
     </li>`;
@@ -1430,6 +1661,7 @@ function renderEditor() {
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
+        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
         <button class="btn ghost" data-action="lock">SALIR</button>
@@ -1441,6 +1673,7 @@ function renderEditor() {
     </div>
     <nav class="tabs">${tabs}</nav>
     <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
+    ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
     <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`;
@@ -1491,6 +1724,11 @@ root.addEventListener('click', (e) => {
       return renderEditor();
     case 'add':
       return addItem();
+    case 'reset-numbering':
+      return resetNumbering();
+    case 'dismiss':
+      ui.notice = '';
+      return renderEditor();
   }
   if (!target) return;
   const { idx, item } = target;
@@ -1538,6 +1776,11 @@ root.addEventListener('input', (e) => {
     if (out) out.textContent = `= ${formatPrice(burgerPrice(target.item, size))}`;
   }
   if (field === 'color') target.card.style.setProperty('--c', e.target.value);
+  if (field === 'stock') {
+    const out = target.card.querySelector('[data-left]');
+    out.textContent = leftText(ui.tab, target.item);
+    out.classList.toggle('zero', leftFor(ui.tab, target.item) === 0);
+  }
   scheduleSave();
 });
 
@@ -1554,6 +1797,7 @@ root.addEventListener('focusout', (e) => {
     e.target.closest('.field').classList.toggle('missing', item[field] === MISSING_PRICE);
   }
   if (field === 'doble' || field === 'triple') e.target.value = item.upcharge[field];
+  if (field === 'stock') e.target.value = item.stock ?? '';
 });
 
 root.addEventListener('change', async (e) => {

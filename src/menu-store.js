@@ -43,6 +43,19 @@ function cleanImage(value) {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
+/** Stock: vacío = sin límite (null); si no, unidades enteras >= 0. */
+export function cleanStock(value) {
+  if (value === '' || value == null) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
+}
+
+function withStock(out, item) {
+  const stock = cleanStock(item.stock);
+  if (stock == null) return out;
+  return { ...out, stock, stockSetAt: typeof item.stockSetAt === 'string' ? item.stockSetAt : '' };
+}
+
 function cleanColor(value) {
   return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : '#ff3fa4';
 }
@@ -67,23 +80,29 @@ export function cleanBurger(b) {
     available: b.available !== false,
   };
   // Precio único (como los nuggets): sin simple / doble / triple.
-  if (b.price != null && b.basePrice == null) return { ...base, price: cleanPrice(b.price) };
-  return {
-    ...base,
-    basePrice: cleanPrice(b.basePrice),
-    upcharge: { doble: cleanPercent(b.upcharge?.doble), triple: cleanPercent(b.upcharge?.triple) },
-  };
+  if (b.price != null && b.basePrice == null) return withStock({ ...base, price: cleanPrice(b.price) }, b);
+  return withStock(
+    {
+      ...base,
+      basePrice: cleanPrice(b.basePrice),
+      upcharge: { doble: cleanPercent(b.upcharge?.doble), triple: cleanPercent(b.upcharge?.triple) },
+    },
+    b,
+  );
 }
 
 export function cleanSimple(item, noneId) {
   if (item.id === noneId) return { id: noneId, name: cleanText(item.name) || 'Ninguno', price: 0, image: null, available: true };
-  return {
-    id: cleanText(item.id),
-    name: cleanText(item.name, 'Sin nombre') || 'Sin nombre',
-    price: cleanPrice(item.price),
-    image: cleanImage(item.image),
-    available: item.available !== false,
-  };
+  return withStock(
+    {
+      id: cleanText(item.id),
+      name: cleanText(item.name, 'Sin nombre') || 'Sin nombre',
+      price: cleanPrice(item.price),
+      image: cleanImage(item.image),
+      available: item.available !== false,
+    },
+    item,
+  );
 }
 
 function uniqueIds(items) {
@@ -99,7 +118,7 @@ function uniqueIds(items) {
 
 /**
  * Deja un menú listo para el kiosco: precios faltantes en 99999, ids únicos y
- * siempre la opción "Ninguno" / "Ninguna" primero. Si falta una categoría
+ * siempre la opción "Ninguno" / "Ninguna" al final. Si falta una categoría
  * entera se toma de `fallback`.
  */
 export function normalizeMenu(data, fallback) {
@@ -114,7 +133,7 @@ export function normalizeMenu(data, fallback) {
     const items = pick(key).filter(Boolean).map((i) => cleanSimple(i, noneId));
     const none = items.find((i) => i.id === noneId) ?? cleanSimple(fromFallback, noneId);
     const rest = uniqueIds(items.filter((i) => i.id !== noneId)).map((i) => (i.id === noneId ? { ...i, id: `${noneId}-2` } : i));
-    return [none, ...rest];
+    return [...rest, none];
   };
 
   return { burgers, sides: simple('sides'), drinks: simple('drinks') };
@@ -130,9 +149,12 @@ export function slugify(name) {
     .slice(0, 40);
 }
 
-/** Texto completo de `menu-datos.js`. */
-export function serializeMenu(menu, savedAt = new Date().toISOString()) {
-  const data = { version: 1, savedAt, ...menu };
+/**
+ * Texto completo de `menu-datos.js`. `settings.orderReset` (fecha) le avisa a
+ * los kioscos que reinicien la numeración de pedidos.
+ */
+export function serializeMenu(menu, savedAt = new Date().toISOString(), settings = {}) {
+  const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, ...menu };
   return (
     '// Menú del kiosco FATBOY. Lo escribe dashboard.html: no hace falta editarlo a mano.\n' +
     `window.${MENU_GLOBAL} = ${JSON.stringify(data, null, 1)};\n`
@@ -154,4 +176,9 @@ export function parseMenuFile(text) {
 /** Huella del contenido, para saber si el menú cambió (sin la fecha). */
 export function menuFingerprint(menu) {
   return JSON.stringify({ burgers: menu.burgers, sides: menu.sides, drinks: menu.drinks });
+}
+
+/** Ajustes guardados junto al menú. */
+export function readSettings(data) {
+  return { orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null };
 }

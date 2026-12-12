@@ -18,7 +18,8 @@ import {
   assignOrderNumber,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
-import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint } from './menu-store.js';
+import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
+import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
 const root = document.getElementById('app');
@@ -43,21 +44,59 @@ function takeOrderNumber() {
   } catch {}
   return formatOrderNumber(KIOSK_LETTER, counter);
 }
+// Numeración: el dashboard puede pedir reiniciarla (menu-datos.js trae la
+// fecha del pedido en `orderReset`). Cada kiosco lo aplica una sola vez.
+const RESET_KEY = `fatboy.reinicio.${KIOSK_LETTER}`;
+function applyOrderReset(data) {
+  const { orderReset } = readSettings(data);
+  if (!orderReset) return;
+  try {
+    if (localStorage.getItem(RESET_KEY) === orderReset) return;
+    localStorage.setItem(COUNTER_KEY, '0');
+    localStorage.setItem(RESET_KEY, orderReset);
+  } catch {}
+}
+
 // Menú: el que guardó el dashboard en menu-datos.js (si existe) o el de
 // src/menu.js.
 function savedMenu() {
   const data = globalThis[MENU_GLOBAL];
   if (!data || typeof data !== 'object') return null;
   try {
-    return normalizeMenu(data, MENU);
+    const menu = normalizeMenu(data, MENU);
+    applyOrderReset(data);
+    return menu;
   } catch {
     return null;
   }
 }
 
-let state = createState(savedMenu() ?? MENU, Date.now());
-let pendingMenu = null;
+// Stock: ventas propias (guardadas en esta PC y en ventas-X.js) y las de los
+// otros kioscos (leídas de sus ventas-X.js).
+const SALES_KEY = `fatboy.ventas.${KIOSK_LETTER}`;
+function loadOwnSales() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SALES_KEY));
+    if (data && typeof data.sold === 'object') return { sold: data.sold };
+  } catch {}
+  return emptySales();
+}
+let baseMenu = savedMenu() ?? MENU;
+let ownSales = loadOwnSales();
+const otherSales = {};
 
+function currentMenu() {
+  return applyStock(baseMenu, { ...otherSales, [KIOSK_LETTER]: ownSales });
+}
+
+let state = createState(currentMenu(), Date.now());
+// Hay un menú nuevo esperando a que el kiosco vuelva al inicio.
+let menuChanged = false;
+// Carpeta para ventas-X.js y panel de configuración (ver más abajo).
+let salesDir = null;
+let dirStatus = 'none'; // none | prompt | ok | error
+let setupOpen = false;
+let setupMessage = '';
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -104,11 +143,12 @@ function renderAttract() {
       <h1 class="press-start">PRESIONÁ CUALQUIER BOTÓN</h1>
       <p class="tagline">ARMÁ TU PEDIDO · PAGÁ ACÁ · RETIRÁ EN EL MOSTRADOR</p>
       <p class="hashtag">#POSTA</p>
+      ${stockInUse() && dirStatus !== 'ok' ? '<p class="setup-flag">Stock sin conectar · Ctrl+Shift+F</p>' : ''}
     </section>`;
 }
 
 function renderSelect(now) {
-  const burgers = state.menu.burgers;
+  const burgers = optionsFor({ ...state, screen: 'select' });
   const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
   const active = burgers[Math.max(0, activeIndex)];
   const cells = burgers
@@ -308,12 +348,14 @@ function render() {
 
 function update(next) {
   if (next === state) return;
-  if (pendingMenu && next.screen === 'attract') {
-    next = { ...next, menu: pendingMenu, cursor: 0 };
-    pendingMenu = null;
+  if (setupOpen) return;
+  if (menuChanged && next.screen === 'attract') {
+    next = { ...next, menu: currentMenu(), cursor: 0 };
+    menuChanged = false;
   }
   if (next.screen === 'done' && next.order && !next.order.number) {
     next = assignOrderNumber(next, takeOrderNumber());
+    registerSale(next.order.items, next.menu);
     state = next;
     render();
     printOrder(next.order);
@@ -338,37 +380,228 @@ setInterval(() => {
 
 render();
 
-// Cambios del dashboard: se vuelve a leer menu-datos.js cada pocos segundos.
-// El menú nuevo se aplica en la pantalla de inicio, nunca en medio de un pedido.
+// Cambios del dashboard: se vuelve a leer menu-datos.js (y las ventas de los
+// otros kioscos) cada pocos segundos. El menú nuevo se aplica en la pantalla
+// de inicio, nunca en medio de un pedido.
 const MENU_REFRESH_MS = 10_000;
-function applyMenu(menu) {
-  if (menuFingerprint(menu) === menuFingerprint(pendingMenu ?? state.menu)) return;
-  if (state.screen === 'attract') {
+function refreshMenu() {
+  const menu = currentMenu();
+  if (menuFingerprint(menu) === menuFingerprint(state.menu)) {
+    menuChanged = false;
+    return;
+  }
+  if (state.screen === 'attract' && !setupOpen) {
     state = { ...state, menu, cursor: 0 };
-    pendingMenu = null;
+    menuChanged = false;
     render();
   } else {
-    pendingMenu = menu;
+    menuChanged = true;
   }
 }
 
-function reloadMenu() {
+function loadScript(src) {
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = `${src}?t=${Date.now()}`;
+    const done = () => {
+      script.remove();
+      resolve();
+    };
+    script.onload = done;
+    script.onerror = done;
+    document.head.appendChild(script);
+  });
+}
+
+async function reloadMenu() {
   const previous = globalThis[MENU_GLOBAL];
   globalThis[MENU_GLOBAL] = undefined;
-  const script = document.createElement('script');
-  script.src = `${MENU_FILE}?t=${Date.now()}`;
-  const done = () => {
-    script.remove();
-    const menu = savedMenu();
-    // Archivo ausente o a medio escribir: se sigue con el menú que había.
-    if (!menu) globalThis[MENU_GLOBAL] = previous;
-    else applyMenu(menu);
-  };
-  script.onload = done;
-  script.onerror = done;
-  document.head.appendChild(script);
+  await loadScript(MENU_FILE);
+  const menu = savedMenu();
+  // Archivo ausente o a medio escribir: se sigue con el menú que había.
+  if (!menu) globalThis[MENU_GLOBAL] = previous;
+  else baseMenu = menu;
+
+  const all = (globalThis[SALES_GLOBAL] = globalThis[SALES_GLOBAL] || {});
+  for (const letter of KIOSK_LETTERS.filter((l) => l !== KIOSK_LETTER)) {
+    all[letter] = undefined;
+    await loadScript(salesFile(letter));
+    if (all[letter]?.sold) otherSales[letter] = { sold: all[letter].sold };
+  }
+  refreshMenu();
 }
 setInterval(reloadMenu, MENU_REFRESH_MS);
 
+// ---------- ventas con stock ----------
+// Para que el otro kiosco y el dashboard vean lo vendido, este kiosco escribe
+// ventas-X.js en su carpeta. Eso necesita permiso de Chrome, que se da una
+// sola vez desde la configuración del kiosco (Ctrl+Shift+F, con mouse).
+
+
+function registerSale(items, menu) {
+  if (!items.some((i) => hasStock(menu, i))) return;
+  ownSales = recordSale(ownSales, menu, items);
+  try {
+    localStorage.setItem(SALES_KEY, JSON.stringify(ownSales));
+  } catch {}
+  writeSales();
+  menuChanged = true;
+}
+
+function hasStock(menu, item) {
+  return (
+    menu.burgers.find((b) => b.id === item.burgerId)?.stock != null ||
+    menu.sides.find((b) => b.id === item.sideId)?.stock != null ||
+    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null
+  );
+}
+
+let writing = Promise.resolve();
+function writeSales() {
+  if (dirStatus !== 'ok') return writing;
+  writing = writing.then(async () => {
+    try {
+      const handle = await salesDir.getFileHandle(salesFile(KIOSK_LETTER), { create: true });
+      const out = await handle.createWritable();
+      await out.write(serializeSales(KIOSK_LETTER, ownSales));
+      await out.close();
+    } catch {
+      dirStatus = 'error';
+    }
+  });
+  return writing;
+}
+
+function kioskDb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fatboy-kiosco', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      try {
+        const tx = req.result.transaction('kv', mode);
+        const r = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => resolve(r?.result);
+        tx.onerror = () => reject(tx.error);
+      } catch (err) {
+        reject(err);
+      }
+    };
+  });
+}
+
+async function connectSavedFolder() {
+  if (typeof window.showDirectoryPicker !== 'function') return;
+  try {
+    salesDir = (await kioskDb('readonly', (s) => s.get('dir'))) ?? null;
+  } catch {}
+  if (!salesDir) return;
+  dirStatus = (await salesDir.queryPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt';
+  if (dirStatus === 'ok') writeSales();
+  if (state.screen === 'attract') render();
+}
+
+async function pickSalesFolder() {
+  try {
+    salesDir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
+  } catch {
+    return;
+  }
+  try {
+    await salesDir.getFileHandle('kiosco.html');
+  } catch {
+    setupMessage = `En "${salesDir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
+    salesDir = null;
+    return renderSetup();
+  }
+  try {
+    await kioskDb('readwrite', (s) => s.put(salesDir, 'dir'));
+  } catch {}
+  dirStatus = 'ok';
+  setupMessage = '';
+  await writeSales();
+  renderSetup();
+}
+
+async function grantSalesFolder() {
+  try {
+    dirStatus = (await salesDir.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt';
+  } catch {}
+  if (dirStatus === 'ok') await writeSales();
+  renderSetup();
+}
+
+// ---------- configuración del kiosco (Ctrl+Shift+F) ----------
+
+
+function stockInUse() {
+  return [...baseMenu.burgers, ...baseMenu.sides, ...baseMenu.drinks].some((i) => i.stock != null);
+}
+
+function renderSetup() {
+  let panel = document.getElementById('setup');
+  if (!setupOpen) {
+    panel?.remove();
+    return;
+  }
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'setup';
+    document.body.appendChild(panel);
+  }
+  const status = {
+    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas con stock se comparten con el otro kiosco y el dashboard.`,
+    prompt: `Chrome necesita permiso para la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Tocá PERMITIR y elegí <b>"Permitir en cada visita"</b>.`,
+    error: 'No se pudo escribir en la carpeta. Elegila de nuevo.',
+    none: 'Elegí la carpeta donde están kiosco.html y kiosco2.html (la misma del dashboard).',
+  }[dirStatus];
+  panel.innerHTML = `
+    <div class="setup-card">
+      <h2>CONFIGURACIÓN · KIOSCO ${esc(KIOSK_LETTER)}</h2>
+      <p>${status}</p>
+      ${setupMessage ? `<p class="setup-error">${esc(setupMessage)}</p>` : ''}
+      <div class="setup-actions">
+        ${dirStatus === 'prompt' ? '<button data-setup="grant" class="primary">PERMITIR</button>' : ''}
+        <button data-setup="pick" class="${dirStatus === 'none' || dirStatus === 'error' ? 'primary' : ''}">ELEGIR CARPETA</button>
+        <button data-setup="close">CERRAR</button>
+      </div>
+      <p class="setup-hint">Se usa con el mouse. Para volver a abrir esto: Ctrl+Shift+F.</p>
+    </div>`;
+}
+
+function toggleSetup(open) {
+  setupOpen = open;
+  setupMessage = '';
+  renderSetup();
+  if (!open) {
+    refreshMenu();
+    render();
+  }
+}
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toggleSetup(!setupOpen);
+    } else if (setupOpen) {
+      if (e.key === 'Escape') toggleSetup(false);
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+
+document.addEventListener('click', (e) => {
+  const action = e.target.closest?.('[data-setup]')?.dataset.setup;
+  if (action === 'pick') pickSalesFolder();
+  if (action === 'grant') grantSalesFolder();
+  if (action === 'close') toggleSetup(false);
+});
+
+connectSavedFolder();
+
 // Para pruebas manuales desde la consola.
-window.__kiosk = { getState: () => state };
+window.__kiosk = { getState: () => state, getSales: () => ownSales };

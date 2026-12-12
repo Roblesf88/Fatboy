@@ -41,9 +41,10 @@ test('normalizeMenu completa precios faltantes, ids y "Ninguno"', () => {
   assert.equal(a.basePrice, MISSING_PRICE);
   assert.deepEqual(a.upcharge, { doble: 0, triple: 0 });
   assert.equal(b.price, MISSING_PRICE);
-  assert.equal(menu.sides[0].id, 'ninguno');
-  assert.equal(menu.sides[0].price, 0);
-  assert.equal(menu.sides[1].available, false);
+  // "Ninguno" siempre al final.
+  assert.equal(menu.sides.at(-1).id, 'ninguno');
+  assert.equal(menu.sides.at(-1).price, 0);
+  assert.equal(menu.sides[0].available, false);
   // Categoría vacía: se usa la de fábrica.
   assert.equal(menu.drinks.length, MENU.drinks.length);
 });

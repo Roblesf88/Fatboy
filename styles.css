@@ -423,3 +423,23 @@ html, body {
   .t-stamp { margin: 3mm auto 0; width: 60mm; height: 18mm; border: 1.5px dashed #000; display: flex; align-items: flex-end; justify-content: center; font-size: 7pt; letter-spacing: 2pt; padding-bottom: 1mm; }
   .t-foot { text-align: center; margin-top: 2mm; font-size: 8pt; }
 }
+
+/* ---------- configuración del kiosco (Ctrl+Shift+F) ---------- */
+.setup-flag { position: absolute; right: 1.5rem; bottom: 1.2rem; margin: 0; font-size: 0.9rem; color: rgba(255, 255, 255, 0.45); }
+#setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0, 0, 0, 0.8); cursor: auto; }
+#setup * { cursor: auto; }
+#setup button { cursor: pointer; }
+.setup-card {
+  width: min(52rem, 90vw); padding: 2.5rem; background: #15151d; border: 0.3rem solid var(--cyan); border-radius: 1rem;
+  font-family: system-ui, 'Segoe UI', Arial, sans-serif; font-size: 1.3rem; line-height: 1.45;
+}
+.setup-card h2 { margin: 0 0 1rem; font-family: var(--font-display); font-weight: 400; font-size: 2.6rem; color: var(--yellow); }
+.setup-card p { margin: 0 0 1rem; }
+.setup-error { color: #ff4b4b; font-weight: 700; }
+.setup-hint { color: #a3a3b8; font-size: 1rem; }
+.setup-actions { display: flex; gap: 1rem; margin: 1.5rem 0; }
+.setup-actions button {
+  font-family: var(--font-display); font-size: 1.5rem; letter-spacing: 0.05em; padding: 0.8rem 1.6rem;
+  border-radius: 0.6rem; border: 0.15rem solid #2c2c3a; background: #1d1d28; color: #fff;
+}
+.setup-actions button.primary { background: var(--pink); border-color: var(--pink); }

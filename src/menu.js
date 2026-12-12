@@ -9,6 +9,8 @@
 //     image         ruta o URL de la foto; null = ilustración generada
 //   Productos de precio único (nuggets, acompañamientos, bebidas)
 //     price, available, image
+//   Todos pueden tener stock (unidades cargadas desde el dashboard) y
+//   stockSetAt (cuándo se cargó). Sin stock = sin límite.
 //
 // Valores que todavía no tenemos: 99999 (a cargar desde el dashboard).
 // Los recargos desconocidos quedan en 0 %, así simple/doble/triple muestran
@@ -130,19 +132,20 @@ export const MENU = {
     },
   ],
   sides: [
-    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
     { id: 'papas-spicy', name: 'Papas spicy', price: MISSING_PRICE, image: null, available: true },
     { id: 'papas', name: 'Papas sin picante', price: MISSING_PRICE, image: null, available: true },
     { id: 'boniato', name: 'Boniato', price: MISSING_PRICE, image: null, available: true },
     { id: 'aros-cebolla', name: 'Aros de cebolla', price: MISSING_PRICE, image: null, available: true },
+    // "Ninguno" va siempre al final.
+    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
   ],
   drinks: [
-    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
     { id: 'cola', name: 'Cola', price: MISSING_PRICE, image: null, available: true },
     { id: 'lima', name: 'Lima', price: MISSING_PRICE, image: null, available: true },
     { id: 'naranja', name: 'Naranja', price: MISSING_PRICE, image: null, available: true },
     { id: 'pomelo', name: 'Pomelo', price: MISSING_PRICE, image: null, available: true },
     { id: 'agua', name: 'Agua', price: MISSING_PRICE, image: null, available: true },
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
+    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
   ],
 };

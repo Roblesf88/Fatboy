@@ -9,7 +9,8 @@
 // primera vez hay que elegir la carpeta y darle permiso de edición.
 
 import { MENU, MISSING_PRICE } from './menu.js';
-import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, cleanPrice, cleanPercent, slugify, DEFAULT_STATS } from './menu-store.js';
+import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, readSettings, cleanPrice, cleanPercent, cleanStock, slugify, DEFAULT_STATS } from './menu-store.js';
+import { KIOSK_LETTERS, salesFile, parseSalesFile, stockLeft } from './stock.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
@@ -40,6 +41,9 @@ const ui = {
   saveError: '',
   savedAt: null,
   lastActivity: Date.now(),
+  orderReset: null, // fecha del último "reiniciar numeración"
+  sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
+  notice: '',
 };
 
 const esc = (s) =>
@@ -202,6 +206,7 @@ async function openFolder() {
     const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
     const data = parseMenuFile(await file.text());
     ui.menu = normalizeMenu(data, MENU);
+    ui.orderReset = readSettings(data).orderReset;
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -211,8 +216,55 @@ async function openFolder() {
     render();
     return saveNow();
   }
+  await readSales();
   ui.screen = 'editor';
   render();
+}
+
+// Lee ventas-A.js y ventas-B.js para mostrar cuánto stock queda.
+async function readSales() {
+  if (!ui.dir) return;
+  for (const letter of KIOSK_LETTERS) {
+    try {
+      const file = await (await ui.dir.getFileHandle(salesFile(letter))).getFile();
+      const sales = parseSalesFile(await file.text());
+      if (sales) ui.sales[letter] = sales;
+    } catch {}
+  }
+}
+
+function leftFor(cat, item) {
+  return stockLeft(ui.sales, cat, item);
+}
+
+function leftText(cat, item) {
+  const left = leftFor(cat, item);
+  if (left == null) return 'Vacío = sin límite';
+  if (left === 0) return 'AGOTADO: se pausó solo';
+  return `Quedan ${left}`;
+}
+
+setInterval(async () => {
+  if (ui.screen !== 'editor' || !ui.dir) return;
+  await readSales();
+  for (const card of root.querySelectorAll('[data-idx]')) {
+    const item = list()[Number(card.dataset.idx)];
+    const out = card.querySelector('[data-left]');
+    if (!item || !out) continue;
+    out.textContent = leftText(ui.tab, item);
+    out.classList.toggle('zero', leftFor(ui.tab, item) === 0);
+    card.classList.toggle('is-paused', item.available === false || leftFor(ui.tab, item) === 0);
+  }
+  renderStatus();
+}, 10_000);
+
+function resetNumbering() {
+  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001.')) return;
+  ui.orderReset = new Date().toISOString();
+  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001.';
+  renderEditor();
+  if (canUseFolder) saveNow();
+  else scheduleSave();
 }
 
 // ---------- guardar ----------
@@ -239,7 +291,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -253,7 +305,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU))], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -270,6 +322,7 @@ async function loadFromFile(file) {
   const data = parseMenuFile(await file.text());
   if (!data) return window.alert('Ese archivo no es un menu-datos.js válido.');
   ui.menu = normalizeMenu(data, MENU);
+  ui.orderReset = readSettings(data).orderReset;
   renderEditor();
   scheduleSave();
 }
@@ -323,10 +376,13 @@ function addItem() {
           available: true,
         }
       : { id, name: tab.newName, price: MISSING_PRICE, image: null, available: true };
-  list(cat).push(item);
+  // Antes de "Ninguno", que siempre va al final.
+  const items = list(cat);
+  const at = items.length > 0 && isNone(cat, items.at(-1)) ? items.length - 1 : items.length;
+  items.splice(at, 0, item);
   renderEditor();
   scheduleSave();
-  const input = root.querySelector(`[data-idx="${list(cat).length - 1}"] input[data-field="name"]`);
+  const input = root.querySelector(`[data-idx="${at}"] input[data-field="name"]`);
   input?.scrollIntoView({ block: 'center' });
   input?.select();
 }
@@ -348,6 +404,18 @@ function setField(item, field, value) {
     case 'color':
       item.color = value;
       break;
+    case 'stock': {
+      // Cargar stock arranca la cuenta de ventas de cero.
+      const stock = cleanStock(value);
+      if (stock == null) {
+        delete item.stock;
+        delete item.stockSetAt;
+      } else {
+        item.stock = stock;
+        item.stockSetAt = new Date().toISOString();
+      }
+      break;
+    }
     default:
       if (field.startsWith('stat-')) item.stats = { ...item.stats, [field.slice(5)]: Number(value) };
   }
@@ -449,7 +517,10 @@ function renderStatus() {
 function countsHtml() {
   const all = [...ui.menu.burgers, ...ui.menu.sides, ...ui.menu.drinks];
   const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
-  const paused = all.filter((i) => i.available === false).length;
+  const paused = ['burgers', 'sides', 'drinks'].reduce(
+    (n, cat) => n + ui.menu[cat].filter((i) => i.available === false || leftFor(cat, i) === 0).length,
+    0,
+  );
   return `
     <span class="count ${paused ? 'paused' : ''}">${paused} pausado${paused === 1 ? '' : 's'}</span>
     <span class="count ${missing ? 'missing' : ''}">${missing} sin precio</span>`;
@@ -520,27 +591,36 @@ function burgerExtras(b) {
 function itemCard(item, idx, cat) {
   const items = list(cat);
   if (isNone(cat, item)) {
-    return `<li class="card none-card">"${esc(item.name)}" siempre aparece primero y vale $0.</li>`;
+    return `<li class="card none-card">"${esc(item.name)}" siempre aparece al final y vale $0.</li>`;
   }
   const burger = cat === 'burgers';
-  const firstMovable = items.findIndex((i) => !isNone(cat, i));
+  const lastMovable = items.findLastIndex((i) => !isNone(cat, i));
+  const soldOut = leftFor(cat, item) === 0;
   return `
-    <li class="card ${item.available === false ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
+    <li class="card ${item.available === false || soldOut ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
       ${thumb(item, cat)}
       <div class="card-main">
         <div class="row">
           <label class="field grow"><span>Nombre</span><input type="text" maxlength="60" data-field="name" value="${esc(item.name)}"></label>
-          <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
-            ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
-          </button>
+          ${burger ? '' : priceInput('price', item.price, 'Precio')}
+          <div class="stock-box">
+            <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
+              ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
+            </button>
+            <label class="field stock-field">
+              <span>Stock</span>
+              <input type="number" min="0" step="1" inputmode="numeric" data-field="stock" value="${item.stock ?? ''}" placeholder="sin límite">
+              <small data-left class="${soldOut ? 'zero' : ''}">${esc(leftText(cat, item))}</small>
+            </label>
+          </div>
         </div>
         ${burger ? `<label class="field"><span>Descripción</span><input type="text" maxlength="100" data-field="tagline" value="${esc(item.tagline)}"></label>` : ''}
-        ${burger ? burgerPrices(item) : `<div class="prices">${priceInput('price', item.price, 'Precio')}</div>`}
+        ${burger ? burgerPrices(item) : ''}
         ${burger ? burgerExtras(item) : ''}
       </div>
       <div class="card-side">
-        <button class="icon" data-action="up" title="Subir" ${idx <= firstMovable ? 'disabled' : ''}>▲</button>
-        <button class="icon" data-action="down" title="Bajar" ${idx === items.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="icon" data-action="up" title="Subir" ${idx === 0 ? 'disabled' : ''}>▲</button>
+        <button class="icon" data-action="down" title="Bajar" ${idx >= lastMovable ? 'disabled' : ''}>▼</button>
         <button class="icon danger" data-action="delete" title="Borrar">✕</button>
       </div>
     </li>`;
@@ -562,6 +642,7 @@ function renderEditor() {
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
+        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
         <button class="btn ghost" data-action="lock">SALIR</button>
@@ -573,6 +654,7 @@ function renderEditor() {
     </div>
     <nav class="tabs">${tabs}</nav>
     <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
+    ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
     <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`;
@@ -623,6 +705,11 @@ root.addEventListener('click', (e) => {
       return renderEditor();
     case 'add':
       return addItem();
+    case 'reset-numbering':
+      return resetNumbering();
+    case 'dismiss':
+      ui.notice = '';
+      return renderEditor();
   }
   if (!target) return;
   const { idx, item } = target;
@@ -670,6 +757,11 @@ root.addEventListener('input', (e) => {
     if (out) out.textContent = `= ${formatPrice(burgerPrice(target.item, size))}`;
   }
   if (field === 'color') target.card.style.setProperty('--c', e.target.value);
+  if (field === 'stock') {
+    const out = target.card.querySelector('[data-left]');
+    out.textContent = leftText(ui.tab, target.item);
+    out.classList.toggle('zero', leftFor(ui.tab, target.item) === 0);
+  }
   scheduleSave();
 });
 
@@ -686,6 +778,7 @@ root.addEventListener('focusout', (e) => {
     e.target.closest('.field').classList.toggle('missing', item[field] === MISSING_PRICE);
   }
   if (field === 'doble' || field === 'triple') e.target.value = item.upcharge[field];
+  if (field === 'stock') e.target.value = item.stock ?? '';
 });
 
 root.addEventListener('change', async (e) => {
