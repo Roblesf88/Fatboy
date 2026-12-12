@@ -1,0 +1,14 @@
+{
+  "name": "fatboy-kiosk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Kiosco de autopedido FATBOY con estética arcade",
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,239 @@
+// Lógica pura del flujo de pedido. No toca el DOM, así se puede testear
+// con `node --test`.
+//
+// Pantallas:
+//   attract -> select -> size -> side -> drink -> cart -> checkout
+//
+// Entradas (ver input.js): up, down, left, right, confirm, back.
+// Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
+
+import { SIZES } from './menu.js';
+
+export const IDLE_TIMEOUT_MS = 30_000;
+export const SELECT_COLUMNS = 3;
+export const CART_ACTIONS = ['otra', 'pagar', 'cancelar'];
+
+export function createState(menu, now = 0) {
+  return {
+    menu,
+    screen: 'attract',
+    cursor: 0,
+    draft: null,
+    cart: [],
+    lastInputAt: now,
+    message: null,
+  };
+}
+
+// ---------- helpers de menú ----------
+
+export function sizeOptions(burger) {
+  return SIZES.filter((s) => burger.prices[s.id] != null);
+}
+
+export function optionsFor(state) {
+  const { menu, screen, draft } = state;
+  switch (screen) {
+    case 'select':
+      return menu.burgers;
+    case 'size':
+      return sizeOptions(findBurger(menu, draft.burgerId)).map((s) => ({
+        ...s,
+        price: findBurger(menu, draft.burgerId).prices[s.id],
+        available: true,
+      }));
+    case 'side':
+      return menu.sides;
+    case 'drink':
+      return menu.drinks;
+    case 'cart':
+      return CART_ACTIONS.map((id) => ({
+        id,
+        available: id !== 'pagar' || state.cart.length > 0,
+      }));
+    default:
+      return [];
+  }
+}
+
+function findBurger(menu, id) {
+  return menu.burgers.find((b) => b.id === id);
+}
+
+function firstAvailable(options) {
+  const i = options.findIndex((o) => o.available !== false);
+  return i === -1 ? 0 : i;
+}
+
+export function itemPrice(menu, item) {
+  const burger = findBurger(menu, item.burgerId);
+  const side = menu.sides.find((s) => s.id === item.sideId);
+  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  return (burger?.prices[item.sizeId] ?? 0) + (side?.price ?? 0) + (drink?.price ?? 0);
+}
+
+export function cartTotal(state) {
+  return state.cart.reduce((sum, item) => sum + itemPrice(state.menu, item), 0);
+}
+
+export function describeItem(menu, item) {
+  const burger = findBurger(menu, item.burgerId);
+  const size = SIZES.find((s) => s.id === item.sizeId);
+  const side = menu.sides.find((s) => s.id === item.sideId);
+  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  const parts = [size && size.id !== 'unica' ? `${burger.name} ${size.name}` : burger.name];
+  if (side && side.id !== 'ninguno') parts.push(side.name);
+  if (drink && drink.id !== 'ninguna') parts.push(drink.name);
+  return parts.join(' + ');
+}
+
+const priceFormat = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 0 });
+export function formatPrice(amount) {
+  return `$${priceFormat.format(amount)}`;
+}
+
+// ---------- transiciones ----------
+
+function go(state, screen, extra = {}) {
+  const next = { ...state, screen, message: null, ...extra };
+  next.cursor = extra.cursor ?? firstAvailable(optionsFor(next));
+  return next;
+}
+
+function moveCursor(state, input) {
+  const options = optionsFor(state);
+  if (options.length === 0) return state;
+  const grid = state.screen === 'select';
+  const cols = grid ? SELECT_COLUMNS : 1;
+  let delta = 0;
+  if (grid) {
+    if (input === 'left') delta = -1;
+    if (input === 'right') delta = 1;
+    if (input === 'up') delta = -cols;
+    if (input === 'down') delta = cols;
+  } else if (state.screen === 'cart') {
+    if (input === 'left' || input === 'up') delta = -1;
+    if (input === 'right' || input === 'down') delta = 1;
+  } else {
+    if (input === 'up' || input === 'left') delta = -1;
+    if (input === 'down' || input === 'right') delta = 1;
+  }
+  if (delta === 0) return state;
+  let cursor = state.cursor + delta;
+  if (grid && Math.abs(delta) === cols) {
+    // En la grilla, arriba/abajo no da la vuelta: se queda en el borde.
+    if (cursor < 0 || cursor >= options.length) return { ...state, message: null };
+  } else {
+    cursor = (cursor + options.length) % options.length;
+  }
+  return { ...state, cursor, message: null };
+}
+
+function confirm(state) {
+  const options = optionsFor(state);
+  const choice = options[state.cursor];
+
+  switch (state.screen) {
+    case 'attract':
+      return go(state, 'select', { cart: [], draft: null });
+
+    case 'select': {
+      if (!choice) return state;
+      if (choice.available === false) return { ...state, message: `${choice.name} está agotada por hoy` };
+      const draft = { burgerId: choice.id };
+      const sizes = sizeOptions(choice);
+      if (sizes.length === 1) {
+        return go(state, 'side', { draft: { ...draft, sizeId: sizes[0].id } });
+      }
+      return go(state, 'size', { draft });
+    }
+
+    case 'size':
+      return go(state, 'side', { draft: { ...state.draft, sizeId: choice.id } });
+
+    case 'side':
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      return go(state, 'drink', { draft: { ...state.draft, sideId: choice.id } });
+
+    case 'drink': {
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      const item = { ...state.draft, drinkId: choice.id };
+      // Por defecto el cursor queda en "pagar".
+      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: 1 });
+    }
+
+    case 'cart':
+      if (choice.id === 'otra') return go(state, 'select', { draft: null });
+      if (choice.id === 'pagar') {
+        if (state.cart.length === 0) return state;
+        return go(state, 'checkout');
+      }
+      if (choice.id === 'cancelar') return go(state, 'attract', { cart: [], draft: null });
+      return state;
+
+    default:
+      return state;
+  }
+}
+
+function back(state) {
+  switch (state.screen) {
+    case 'select':
+      return state.cart.length > 0 ? go(state, 'cart', { draft: null, cursor: 1 }) : go(state, 'attract', { draft: null });
+    case 'size':
+      return go(state, 'select', { draft: null, cursor: indexOfBurger(state) });
+    case 'side': {
+      const burger = findBurger(state.menu, state.draft.burgerId);
+      if (sizeOptions(burger).length === 1) {
+        return go(state, 'select', { draft: null, cursor: indexOfBurger(state) });
+      }
+      return go(state, 'size', { draft: { burgerId: state.draft.burgerId } });
+    }
+    case 'drink':
+      return go(state, 'side', { draft: { burgerId: state.draft.burgerId, sizeId: state.draft.sizeId } });
+    case 'cart':
+      // Volver desde el carrito equivale a "otra": el carrito se conserva.
+      return go(state, 'select', { draft: null });
+    case 'checkout':
+      return go(state, 'cart', { cursor: 1 });
+    default:
+      return state;
+  }
+}
+
+function indexOfBurger(state) {
+  return Math.max(0, state.menu.burgers.findIndex((b) => b.id === state.draft?.burgerId));
+}
+
+/**
+ * Aplica una entrada del panel arcade al estado.
+ * @param {object} state
+ * @param {'up'|'down'|'left'|'right'|'confirm'|'back'} input
+ * @param {number} now  timestamp en ms
+ */
+export function handleInput(state, input, now) {
+  const touched = { ...state, lastInputAt: now };
+  if (state.screen === 'attract') {
+    // Cualquier botón arranca el pedido.
+    return confirm(touched);
+  }
+  if (input === 'confirm') return confirm(touched);
+  if (input === 'back') return back(touched);
+  return moveCursor(touched, input);
+}
+
+/**
+ * Llamar periódicamente. Si nadie toca nada por IDLE_TIMEOUT_MS, el pedido
+ * en curso se descarta y se vuelve a la pantalla de inicio.
+ */
+export function tick(state, now) {
+  if (state.screen === 'attract') return state;
+  if (now - state.lastInputAt >= IDLE_TIMEOUT_MS) {
+    return go(state, 'attract', { cart: [], draft: null });
+  }
+  return state;
+}
+
+export function secondsUntilIdle(state, now) {
+  return Math.max(0, Math.ceil((IDLE_TIMEOUT_MS - (now - state.lastInputAt)) / 1000));
+}

@@ -1,2 +1,53 @@
 # Fatboy
-Toma de Comandas
+Toma de Comandas: kiosco de autopedido FATBOY con estética arcade.
+
+## Qué hay hoy
+
+Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los botones del panel arcade:
+
+1. **Inicio**: logo y "Presioná cualquier botón". Se vuelve acá solo tras **30 segundos** sin tocar nada (el contador arriba al centro, estilo juego de pelea, muestra cuánto falta).
+2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
+3. **Subventanas** en orden: tamaño (simple / doble / triple), acompañamiento, bebida.
+4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **OTRA**, **PAGAR** y **CANCELAR**.
+5. **Pago**: por ahora solo muestra el total (NFC / QR, número de orden y comanda vienen en la próxima etapa).
+
+Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
+
+## Controles
+
+| Panel arcade | Teclado (para probar) | Acción |
+|---|---|---|
+| Palanca | Flechas | Moverse |
+| Botón 1 | Enter, Z, 1, Espacio | Elegir |
+| Botón 2 | Escape, X, 2, Retroceso | Volver |
+| Botones 3 a 6 | 3 a 6 | Libres por ahora |
+
+Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick (Gamepad API) o como teclado: los dos funcionan.
+
+## Correrlo
+
+Requiere [Node.js](https://nodejs.org) 18 o más nuevo. No hay dependencias que instalar.
+
+```bash
+npm start        # http://localhost:8080
+npm test         # tests de la lógica del pedido y los controles
+```
+
+En la PC del local, abrir Chrome en modo kiosco (pantalla completa, sin barras):
+
+```bash
+chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 http://localhost:8080
+```
+
+## Menú y precios
+
+El menú está en [`src/menu.js`](src/menu.js). Los precios de doble salen del menú online; los de simple / triple, acompañamientos y bebidas son **de ejemplo** (marcados "A CONFIRMAR"). Ese archivo tiene la misma forma que va a editar el dashboard de administración (stock y precios).
+
+## Estructura
+
+- `src/kiosk.js`: lógica pura del pedido (pantallas, cursor, carrito, reposo). Testeada.
+- `src/input.js`: mapeo de teclado y joystick.
+- `src/app.js`: dibuja cada pantalla.
+- `src/burger-art.js`: ilustraciones SVG de las burgers y el logo.
+- `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
+- Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).
