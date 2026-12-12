@@ -68,6 +68,7 @@ test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout
   assert.equal(s.screen, 'checkout');
   s = press(s, 'back');
   assert.equal(s.screen, 'cart');
+  assert.equal(optionsFor(s)[s.cursor].id, 'pagar', 'volviendo del pago queda en PAGAR');
 });
 
 test('"cancelar" vacía el pedido y vuelve al inicio', () => {
@@ -136,6 +137,7 @@ test('volver desde la selección con carrito lleno va al carrito', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   s = press(s, 'confirm', 'back');
   assert.equal(s.screen, 'cart');
+  assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
   assert.equal(s.cart.length, 1);
 });
 
