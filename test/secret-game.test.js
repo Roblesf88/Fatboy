@@ -106,24 +106,14 @@ test('juego: comer una burger engorda y da un pedo', () => {
   assert.equal(w.eaten, 1);
 });
 
-test('juego: 3 vidas; caerse resta una y con 0 se termina', async () => {
+test('juego: caerse termina el intento (pierde una vida)', async () => {
   const { LIVES } = await import('../src/game.js');
   assert.equal(LIVES, 3);
   const w = createWorld(3);
-  const p = w.players[0];
-  let falls = 0;
-  for (let i = 0; i < 60 * 60 && !w.over; i++) {
-    if (p.out <= 0 && !p.dead && p.y < w.camTop + VIEW_H) {
-      // lo tiramos abajo de la pantalla
-      p.y = w.camTop + VIEW_H + 60;
-      p.vy = 300;
-      falls++;
-    }
-    stepWorld(w, ctl(), 1 / 60);
-  }
+  w.platforms = [];
+  for (let i = 0; i < 300 && !w.over; i++) stepWorld(w, ctl(), 1 / 30);
   assert.ok(w.over);
-  assert.equal(falls, 3);
-  assert.equal(p.lives, 0);
+  assert.ok(w.events.includes('over'));
 });
 
 const broccoliWorld = () => {
@@ -135,10 +125,11 @@ const broccoliWorld = () => {
   return [w, e];
 };
 
-test('juego: tocar el brócoli resta una vida', () => {
+test('juego: tocar el brócoli te quema (pierde una vida)', () => {
   const [w, e] = broccoliWorld();
   stepWorld(w, ctl(), 1 / 60);
-  assert.equal(w.players[0].lives, 2);
+  assert.ok(w.players[0].dead);
+  assert.ok(w.over);
   assert.ok(w.enemies.includes(e), 'el brócoli sigue');
 });
 
@@ -150,7 +141,7 @@ test('juego: caerle encima al brócoli lo mata', () => {
   p.onGround = false;
   for (let i = 0; i < 10; i++) stepWorld(w, ctl(), 1 / 60);
   assert.equal(w.enemies.length, 0);
-  assert.equal(p.lives, 3);
+  assert.ok(!p.dead && !w.over);
   assert.ok(w.events.includes('stomp'));
 });
 
@@ -161,22 +152,22 @@ test('juego: saltando y con pedos se sube de plataforma en plataforma', () => {
   assert.ok(w.best > 100, `subió ${w.best}px`);
 });
 
-test('juego: 2P se suma con camisa azul y sus propias 3 vidas', async () => {
+test('juego: con 2P el intento sigue hasta que se queman los dos', async () => {
   const { SHIRTS } = await import('../src/game.js');
   assert.notEqual(SHIRTS[1], SHIRTS[2]);
   const w = createWorld(6);
   addPlayer2(w);
   assert.equal(w.players.length, 2);
-  const p2 = w.players[1];
-  assert.equal(p2.lives, 3);
+  const [p1, p2] = w.players;
   p2.y = w.camTop + VIEW_H + 80;
   p2.vy = 300;
   stepWorld(w, ctl(), 1 / 60);
-  assert.equal(p2.lives, 2);
-  assert.equal(w.players[0].lives, 3);
-  for (let i = 0; i < 60 * 2; i++) stepWorld(w, ctl(), 1 / 60);
-  assert.ok(p2.out <= 0, 'volvió');
+  assert.ok(p2.dead);
   assert.ok(!w.over);
+  p1.y = w.camTop + VIEW_H + 80;
+  p1.vy = 300;
+  stepWorld(w, ctl(), 1 / 60);
+  assert.ok(w.over);
 });
 
 test('código: cada pedido abre el juego una sola vez', async () => {

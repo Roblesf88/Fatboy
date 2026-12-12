@@ -4,7 +4,7 @@
 // impulsa más. Come burgers, se pone más gordo y tiene más pedos. Sin
 // burgers no hay pedos (solo el salto normal).
 // Cuantas más comió, más fuerte es el pedo. Cada pedo lo desinfla un poco.
-// Si se cae por abajo de la pantalla, se termina (con 2P, vuelve si el otro sigue).
+// Si se cae por abajo de la pantalla o lo toca el brócoli, pierde una vida.
 //
 // Todo es original: dibujos hechos con código, sonidos sintetizados en el
 // momento y música en music.js (pista "trepada").
@@ -14,6 +14,9 @@
 //   Botón 1       en el aire: ¡pedo-salto! (hasta 2 por salto)
 //   Botón 2       pausa / salir
 //   2P (W A S D, F, G o el segundo joystick): se suma con su botón 1.
+//   3 vidas = 3 intentos. Se pierde una si te toca el brócoli o te caés
+//   (con 2P, cuando se quemaron los dos). Al brócoli se lo aplasta
+//   cayéndole encima. Sin vidas, vuelve solo al inicio del kiosco.
 //   1P camisa roja, 2P camisa azul.
 //
 // Se vuelve solo al inicio del kiosco tras EXIT_IDLE_MS sin tocar nada.
@@ -25,9 +28,10 @@ export const PLAY_R = 360;
 export const GRAVITY = 900;
 export const MAX_GAS = 9;
 export const EXIT_IDLE_MS = 20_000;
+export const FINAL_MS = 7000; // cartel de GAME OVER antes de volver al kiosco
 const FART_COOLDOWN = 0.12;
 export const FARTS_PER_JUMP = 2; // pedos en el aire por salto
-export const LIVES = 3;
+export const LIVES = 3; // intentos por código; después vuelve al inicio del kiosco
 export const JUMP_POWER = 315; // salto normal con ARRIBA (sin pedo)
 const PX_PER_METER = 10;
 
@@ -76,9 +80,7 @@ function makePlayer(id, x, y = 0) {
     puff: 0,
     airFarts: 0,
     eaten: 0,
-    out: 0, // segundos para volver después de caerse
-    lives: LIVES,
-    dead: false,
+    dead: false, // afuera hasta el próximo intento
     nag: -9,
   };
 }
@@ -278,39 +280,18 @@ function stepPlayer(world, p, { held, pressed }, dt) {
       world.events.push('stomp');
       popup(world, e.x + 5, e.plat.y - 20, '¡CHAU BRÓCOLI!', '#5fd34a');
     } else if (p.hurt <= 0) {
-      p.vy = -170;
-      p.vx = (p.x < e.x + 5 ? -1 : 1) * 160;
-      loseLife(world, p, 'broccoli');
+      knockOut(world, p, '¡PUAJ, BRÓCOLI!');
     }
   }
   world.enemies = world.enemies.filter((e) => !e.dead);
 }
 
-/** Pierde una vida. Si se cayó, vuelve sobre una plataforma de la pantalla. */
-function loseLife(world, p, reason) {
-  p.lives -= 1;
+/** Se quemó: queda afuera hasta el próximo intento. */
+function knockOut(world, p, text) {
+  if (p.dead) return;
+  p.dead = true;
   world.events.push('hurt');
-  if (p.lives <= 0) {
-    p.dead = true;
-    p.out = 0;
-    popup(world, p.x, p.y - 40, `¡${p.id}P SIN VIDAS!`, SHIRTS[p.id]);
-    return;
-  }
-  if (reason === 'fall') p.out = 1.5;
-  else {
-    p.hurt = 2;
-    popup(world, p.x, p.y - 40, '¡PUAJ, VERDURA! −1 VIDA', '#5fd34a');
-  }
-}
-
-// Plataforma para volver: la más cercana a la mitad de la pantalla.
-function respawn(world, p) {
-  const mid = world.camTop + VIEW_H * 0.5;
-  const plats = world.platforms.filter((q) => q.y > world.camTop + 40 && q.y < world.camTop + VIEW_H - 40);
-  const plat = plats.sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid))[0];
-  const x = plat ? plat.x + plat.w / 2 : (PLAY_L + PLAY_R) / 2;
-  Object.assign(p, { x, y: plat ? plat.y : mid, vx: 0, vy: 0, hurt: 2.5, airFarts: 0, onGround: Boolean(plat), on: plat ?? null });
-  popup(world, p.x, p.y - 34, `${p.lives} ${p.lives === 1 ? 'VIDA' : 'VIDAS'}`, SHIRTS[p.id]);
+  popup(world, p.x, Math.min(p.y, world.camTop + VIEW_H - 20) - 30, text, SHIRTS[p.id]);
 }
 
 /**
@@ -339,15 +320,9 @@ export function stepWorld(world, controls, dt) {
     }
   }
 
-  const active = () => world.players.filter((p) => p.out <= 0 && !p.dead);
+  const active = () => world.players.filter((p) => !p.dead);
   for (const p of world.players) {
     if (p.dead) continue;
-    if (p.out > 0) {
-      // Se cayó: vuelve en una plataforma de la pantalla.
-      p.out -= dt;
-      if (p.out <= 0) respawn(world, p);
-      continue;
-    }
     stepPlayer(world, p, controls[p.id - 1] ?? NO_INPUT, dt);
   }
 
@@ -374,11 +349,11 @@ export function stepWorld(world, controls, dt) {
   }
   world.popups = world.popups.filter((t) => t.life > 0);
 
-  // Se cayó por abajo de la pantalla: pierde una vida.
+  // Se cayó por abajo de la pantalla.
   for (const p of active()) {
-    if (p.y - bodySize(p.gas).h > world.camTop + VIEW_H + 10) loseLife(world, p, 'fall');
+    if (p.y - bodySize(p.gas).h > world.camTop + VIEW_H + 10) knockOut(world, p, `¡${p.id}P SE CAYÓ!`);
   }
-  // Sin vidas los dos (o el único): se termina.
+  // Se quemaron todos: se termina este intento (una vida menos).
   if (world.players.every((p) => p.dead)) {
     world.over = true;
     world.events.push('over');
@@ -616,17 +591,16 @@ function drawHeart(ctx, x, y, on) {
 
 function drawGasMeter(ctx, cx, top, p, label, color) {
   text(ctx, label, cx, top, 11, color, 'center', null);
-  for (let i = 0; i < LIVES; i++) drawHeart(ctx, cx - 12 + i * 12, top + 8, p && i < p.lives);
   const gas = p ? p.gas : 0;
   for (let i = 0; i < MAX_GAS; i++) {
-    const y = top + 26 + (MAX_GAS - 1 - i) * 13;
+    const y = top + 14 + (MAX_GAS - 1 - i) * 13;
     ctx.fillStyle = '#1c1730';
     ctx.fillRect(cx - 18, y - 6, 36, 12);
     if (i < gas) drawBurger(ctx, cx, y, 0.85);
   }
 }
 
-function drawPanels(ctx, world, record) {
+function drawPanels(ctx, world, record, lives) {
   ctx.fillStyle = C.ink;
   ctx.fillRect(0, 0, PLAY_L, VIEW_H);
   ctx.fillRect(PLAY_R, 0, VIEW_W - PLAY_R, VIEW_H);
@@ -641,8 +615,9 @@ function drawPanels(ctx, world, record) {
   // Izquierda: título y la panza del 1P.
   text(ctx, 'FATBOY', 60, 26, 20, C.yellow);
   text(ctx, '¡A LA CIMA!', 60, 44, 12, C.cyan, 'center', C.purple);
+  for (let i = 0; i < LIVES; i++) drawHeart(ctx, 48 + i * 12, 53, i < lives);
   drawGasMeter(ctx, 60, 70, p1, '1P · PEDOS', '#ff6b6b');
-  if (p1?.dead) text(ctx, 'SIN VIDAS', 60, 220, 10, C.pink, 'center', null);
+  if (p1?.dead) text(ctx, 'AFUERA', 60, 220, 10, C.pink, 'center', null);
   else if (p1 && p1.gas === 0 && blink) text(ctx, '¡VACÍO!', 60, 220, 10, C.cyan, 'center', null);
   text(ctx, '▲ SALTAR', 60, 240, 9, C.cyan, 'center', null);
   text(ctx, 'BOTÓN 1 EN EL AIRE: ¡PEDO!', 60, 254, 7, C.yellow, 'center', null);
@@ -653,7 +628,7 @@ function drawPanels(ctx, world, record) {
   text(ctx, `RÉCORD ${Math.max(record, meters(world))} M`, 420, 66, 10, C.pink, 'center', null);
   if (p2) {
     drawGasMeter(ctx, 420, 80, p2, '2P · PEDOS', '#6b9bff');
-    if (p2.dead) text(ctx, 'SIN VIDAS', 420, 228, 10, C.pink, 'center', null);
+    if (p2.dead) text(ctx, 'AFUERA', 420, 228, 10, C.pink, 'center', null);
     else if (p2.gas === 0 && blink) text(ctx, '¡VACÍO!', 420, 228, 10, C.cyan, 'center', null);
   } else {
     text(ctx, '2P', 420, 120, 26, '#6b9bff', 'center', C.ink);
@@ -665,7 +640,7 @@ function drawPanels(ctx, world, record) {
   text(ctx, 'BOTÓN 2: PAUSA', 420, 262, 8, '#aaa', 'center', null);
 }
 
-export function drawWorld(ctx, world, record) {
+export function drawWorld(ctx, world, record, lives = LIVES) {
   const { camTop } = world;
   ctx.save();
   drawBackground(ctx, world);
@@ -683,14 +658,14 @@ export function drawWorld(ctx, world, record) {
   }
   ctx.globalAlpha = 1;
   const two = world.players.length > 1;
-  for (const p of world.players) if (p.out <= 0 && !p.dead) drawLumberjack(ctx, p, p.y - camTop, world.time, two);
+  for (const p of world.players) if (!p.dead) drawLumberjack(ctx, p, p.y - camTop, world.time, two);
   for (const t of world.popups) {
     ctx.globalAlpha = Math.max(0, Math.min(1, t.life * 2));
     text(ctx, t.text, Math.max(PLAY_L + 40, Math.min(PLAY_R - 40, t.x)), t.y - camTop, 10, t.color, 'center', C.ink);
   }
   ctx.globalAlpha = 1;
   ctx.restore();
-  drawPanels(ctx, world, record);
+  drawPanels(ctx, world, record, lives);
 }
 
 function drawCard(ctx, lines) {
@@ -838,8 +813,10 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
     record = Number(win.localStorage.getItem(RECORD_KEY)) || 0;
   } catch {}
 
-  let mode = 'title'; // title | play | pause | over
+  let mode = 'title'; // title | play | pause | over (perdió una vida) | final (sin vidas)
   let world = createWorld();
+  let lives = LIVES; // intentos: al perder el último vuelve solo al inicio del kiosco
+  let best = 0; // mejor altura de los intentos
   let newRecord = false;
   let overAt = 0;
   // Controles por jugador: [1P, 2P].
@@ -888,6 +865,8 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
       if (Date.now() - overAt < 900) return; // que no se saltee sin querer
       if (name === 'confirm') start(player === 2 || world.players.length > 1 ? 2 : 1);
       else if (name === 'back') exit();
+    } else if (mode === 'final') {
+      if (name === 'back' && Date.now() - overAt > 900) exit();
     }
   }
 
@@ -911,9 +890,11 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
       stepWorld(world, controls, dt);
       controls.forEach((c) => (c.pressed = []));
       if (world.over) {
-        mode = 'over';
+        lives -= 1;
+        mode = lives > 0 ? 'over' : 'final';
         overAt = Date.now();
         const m = meters(world);
+        best = Math.max(best, m);
         if (m > record) {
           record = m;
           newRecord = true;
@@ -923,31 +904,34 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
         }
       }
       playEvents();
-      if (newRecord && mode === 'over') setTimeout(() => sfx.play('record'), 900);
+      if (newRecord && mode !== 'play') setTimeout(() => sfx.play('record'), 900);
     } else if (mode === 'title') {
       world.time += dt;
     }
     draw();
     const idle = Date.now() - lastInputAt;
     if (idle > EXIT_IDLE_MS) return exit();
+    // Sin vidas: muestra el resultado y vuelve solo al inicio del kiosco.
+    if (mode === 'final' && Date.now() - overAt > FINAL_MS) return exit();
     frame = win.requestAnimationFrame(loop);
   }
 
   function draw() {
     ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
-    drawWorld(ctx, world, record);
+    drawWorld(ctx, world, record, lives);
     const left = Math.max(0, Math.ceil((EXIT_IDLE_MS - (Date.now() - lastInputAt)) / 1000));
     const blink = Math.floor(Date.now() / 450) % 2 === 0;
     if (mode === 'title') {
       drawCard(ctx, [
-        ['¡NIVEL SECRETO! · 3 VIDAS', 72, 12, C.cyan],
+        [`¡NIVEL SECRETO! · ${LIVES} VIDAS`, 72, 12, C.cyan],
         ['FATBOY ¡A LA CIMA!', 100, 24, C.yellow, C.pink],
         ['▲ SALTÁ · EN EL AIRE, BOTÓN 1 = ¡PEDO-SALTO!', 122, 8, '#fff'],
         ['CADA BURGER ES UN PEDO: MÁS BURGERS, MÁS FUERTE', 136, 8, '#fff'],
         ['SIN BURGERS... ¡NO HAY PEDOS!', 150, 9, C.cyan],
-        ['BRÓCOLI: SI TE TOCA, PERDÉS UNA VIDA · ¡SALTALE ENCIMA!', 164, 7, C.green],
-        ['2 JUGADORES: EL 2P APRETÁ SU BOTÓN', 180, 8, '#6b9bff'],
+        ['SI TE TOCA EL BRÓCOLI O TE CAÉS, PERDÉS UNA VIDA', 162, 7, C.green],
+        ['¡AL BRÓCOLI SALTALE ENCIMA!', 172, 8, C.green],
+        ['2 JUGADORES: EL 2P APRETÁ SU BOTÓN', 186, 8, '#6b9bff'],
         [blink ? 'BOTÓN 1 PARA EMPEZAR' : '', 202, 13, C.yellow, C.pink],
         ['BOTÓN 2: SALIR', 214, 8, '#aaa'],
       ]);
@@ -960,13 +944,23 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
       ]);
     } else if (mode === 'over') {
       drawCard(ctx, [
-        ['¡SIN VIDAS!', 82, 16, C.cyan],
-        [`${meters(world)} METROS`, 118, 30, C.yellow, C.pink],
-        [`${world.eaten} BURGERS COMIDAS`, 140, 11, '#fff'],
-        [newRecord ? (blink ? '¡NUEVO RÉCORD!' : '') : `RÉCORD: ${record} M`, 160, 12, C.pink],
-        ['BOTÓN 1: OTRA VEZ', 186, 12, '#fff'],
+        ['¡PERDISTE UNA VIDA!', 80, 16, C.cyan],
+        [`${meters(world)} METROS`, 114, 30, C.yellow, C.pink],
+        [newRecord ? (blink ? '¡NUEVO RÉCORD!' : '') : `RÉCORD: ${record} M`, 134, 11, C.pink],
+        [`TE ${lives === 1 ? 'QUEDA 1 VIDA' : `QUEDAN ${lives} VIDAS`}`, 158, 14, '#fff'],
+        [blink ? 'BOTÓN 1: SEGUIR' : '', 186, 13, C.yellow, C.pink],
         ['BOTÓN 2: SALIR', 200, 9, '#aaa'],
         [`VUELVE AL INICIO EN ${left}`, 212, 7, '#777'],
+      ]);
+    } else if (mode === 'final') {
+      const back = Math.max(0, Math.ceil((FINAL_MS - (Date.now() - overAt)) / 1000));
+      drawCard(ctx, [
+        ['¡GAME OVER!', 96, 28, C.yellow, C.pink],
+        ['SIN VIDAS', 118, 12, C.cyan],
+        [`TU MEJOR: ${best} METROS`, 146, 16, '#fff'],
+        [newRecord ? (blink ? '¡NUEVO RÉCORD!' : '') : `RÉCORD: ${record} M`, 166, 11, C.pink],
+        ['¡GRACIAS POR JUGAR! VOLVÉ CON TU PRÓXIMO PEDIDO', 190, 7, '#fff'],
+        [`VOLVIENDO AL INICIO EN ${back}`, 210, 8, '#aaa'],
       ]);
     }
   }
