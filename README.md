@@ -41,7 +41,13 @@ chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 
 
 ## Menú y precios
 
-El menú está en [`src/menu.js`](src/menu.js). Los precios de doble salen del menú online; los de simple / triple, acompañamientos y bebidas son **de ejemplo** (marcados "A CONFIRMAR"). Ese archivo tiene la misma forma que va a editar el dashboard de administración (stock y precios).
+El menú está en [`src/menu.js`](src/menu.js), con la misma forma que va a editar el dashboard de administración:
+
+- **Burgers**: precio base (simple) y % de recargo para la doble y para la triple. El precio final se redondea a $100.
+- **Nuggets, acompañamientos y bebidas**: un solo precio.
+- Todos los artículos tienen `available` (pausar por falta de stock) e `image` (foto; si no hay, se usa la ilustración).
+
+Los precios que todavía no tenemos están en **99999**, para cargarlos desde el dashboard.
 
 ## Estructura
 

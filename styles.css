@@ -342,3 +342,8 @@ html, body {
 .checkout-total b { font-family: var(--font-display); font-weight: normal; font-size: 7rem; color: var(--yellow); text-shadow: 0.35rem 0.35rem 0 var(--pink); }
 .coming-soon { font-size: 2rem; color: var(--cyan); }
 .hint { color: #aaa; font-size: 1.3rem; }
+
+.item-photo { height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 0.8rem; }
+.fighter-art .item-photo { width: 18rem !important; box-shadow: 0 0 1.6rem var(--c); }
+.cell .item-photo { width: 7rem !important; }
+.option-art .item-photo { width: 4rem !important; }

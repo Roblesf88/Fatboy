@@ -12,6 +12,7 @@ import {
   formatPrice,
   secondsUntilIdle,
   sizeOptions,
+  startingPrice,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
@@ -33,8 +34,10 @@ function maxPatties(burger) {
   return Math.max(...sizes.map((s) => s.patties), 1);
 }
 
-function fromPrice(burger) {
-  return Math.min(...Object.values(burger.prices));
+// Foto cargada desde el dashboard, o la ilustración generada si no hay.
+function art(item, color, patties, size) {
+  if (item.image) return `<img class="item-photo" src="${esc(item.image)}" alt="" style="width:${size / 19}rem">`;
+  return burgerSvg({ color, patties, size });
 }
 
 function statBars(stats) {
@@ -77,7 +80,7 @@ function renderSelect(now) {
       return `
         <div class="${classes.join(' ')}" style="--c:${b.color}">
           ${i === activeIndex ? '<span class="p1">1P</span>' : ''}
-          ${burgerSvg({ color: b.color, patties: maxPatties(b), size: 120 })}
+          ${art(b, b.color, maxPatties(b), 120)}
           <span class="cell-name">${esc(b.name)}</span>
           ${b.available === false ? '<span class="soldout-tag">AGOTADO</span>' : ''}
         </div>`;
@@ -93,11 +96,11 @@ function renderSelect(now) {
       </header>
       <div class="arena">
         <div class="fighter" style="--c:${active.color}">
-          <div class="fighter-art">${burgerSvg({ color: active.color, patties: maxPatties(active), size: 360 })}</div>
+          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
           <div class="fighter-name">${esc(active.name)}</div>
           <div class="fighter-tagline">${esc(active.tagline)}</div>
           <div class="stats">${statBars(active.stats)}</div>
-          <div class="fighter-price">desde <b>${formatPrice(fromPrice(active))}</b></div>
+          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
         </div>
         <div class="grid">${cells}</div>
       </div>
@@ -118,8 +121,9 @@ function renderStep() {
       const classes = ['option'];
       if (i === state.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
-      const visual =
-        state.screen === 'size' ? `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>` : '';
+      let visual = '';
+      if (state.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
       const price = state.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
         <li class="${classes.join(' ')}">

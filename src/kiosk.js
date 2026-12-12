@@ -28,7 +28,25 @@ export function createState(menu, now = 0) {
 // ---------- helpers de menú ----------
 
 export function sizeOptions(burger) {
-  return SIZES.filter((s) => burger.prices[s.id] != null);
+  if (burger.price != null) return SIZES.filter((s) => s.id === 'unica');
+  return SIZES.filter((s) => s.id !== 'unica');
+}
+
+/**
+ * Precio de una burger en un tamaño. Simple = precio base; doble y triple =
+ * base + % de recargo, redondeado a $100. Productos de precio único usan
+ * `price`.
+ */
+export function burgerPrice(burger, sizeId) {
+  if (burger.price != null) return burger.price;
+  if (sizeId === 'simple') return burger.basePrice;
+  const pct = burger.upcharge?.[sizeId] ?? 0;
+  if (pct === 0) return burger.basePrice;
+  return Math.round((burger.basePrice * (1 + pct / 100)) / 100) * 100;
+}
+
+export function startingPrice(burger) {
+  return Math.min(...sizeOptions(burger).map((s) => burgerPrice(burger, s.id)));
 }
 
 export function optionsFor(state) {
@@ -39,7 +57,7 @@ export function optionsFor(state) {
     case 'size':
       return sizeOptions(findBurger(menu, draft.burgerId)).map((s) => ({
         ...s,
-        price: findBurger(menu, draft.burgerId).prices[s.id],
+        price: burgerPrice(findBurger(menu, draft.burgerId), s.id),
         available: true,
       }));
     case 'side':
@@ -69,7 +87,7 @@ export function itemPrice(menu, item) {
   const burger = findBurger(menu, item.burgerId);
   const side = menu.sides.find((s) => s.id === item.sideId);
   const drink = menu.drinks.find((d) => d.id === item.drinkId);
-  return (burger?.prices[item.sizeId] ?? 0) + (side?.price ?? 0) + (drink?.price ?? 0);
+  return (burger ? burgerPrice(burger, item.sizeId) : 0) + (side?.price ?? 0) + (drink?.price ?? 0);
 }
 
 export function cartTotal(state) {

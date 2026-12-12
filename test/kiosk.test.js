@@ -11,7 +11,11 @@ import {
   describeItem,
   formatPrice,
   IDLE_TIMEOUT_MS,
+  burgerPrice,
+  startingPrice,
+  itemPrice,
 } from '../src/kiosk.js';
+import { MISSING_PRICE } from '../src/menu.js';
 
 const clone = (m) => structuredClone(m);
 
@@ -41,7 +45,7 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
   s = press(s, 'down', 'confirm'); // cola
   assert.equal(s.screen, 'cart');
   assert.deepEqual(s.cart, [{ burgerId: 'bacon', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' }]);
-  assert.equal(cartTotal(s), 19500 + 0 + 2500);
+  assert.equal(cartTotal(s), 3 * MISSING_PRICE);
   assert.equal(describeItem(MENU, s.cart[0]), 'Bacon Burger Doble + Papas spicy + Cola');
   // El cursor del carrito arranca en "pagar".
   assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
@@ -158,10 +162,37 @@ test('formatPrice usa formato argentino', () => {
   assert.equal(formatPrice(0), '$0');
 });
 
+test('precio de burger: base para la simple y % de recargo para doble y triple', () => {
+  const b = { basePrice: 10000, upcharge: { doble: 20, triple: 35 } };
+  assert.equal(burgerPrice(b, 'simple'), 10000);
+  assert.equal(burgerPrice(b, 'doble'), 12000);
+  assert.equal(burgerPrice(b, 'triple'), 13500);
+  // redondeo a $100
+  assert.equal(burgerPrice({ basePrice: 16500, upcharge: { doble: 9.1 } }, 'doble'), 18000);
+  // sin recargo cargado: mismo precio que la base
+  assert.equal(burgerPrice({ basePrice: MISSING_PRICE, upcharge: { doble: 0 } }, 'doble'), MISSING_PRICE);
+  // precio único
+  assert.equal(burgerPrice({ price: 16500 }, 'unica'), 16500);
+  assert.equal(startingPrice(b), 10000);
+});
+
+test('el total suma burger + acompañamiento + bebida', () => {
+  const menu = clone(MENU);
+  Object.assign(menu.burgers[0], { basePrice: 10000, upcharge: { doble: 20, triple: 40 } });
+  menu.sides[1].price = 1500;
+  menu.drinks[1].price = 2500;
+  const item = { burgerId: menu.burgers[0].id, sizeId: 'triple', sideId: menu.sides[1].id, drinkId: menu.drinks[1].id };
+  assert.equal(itemPrice(menu, item), 14000 + 1500 + 2500);
+});
+
 test('todos los ítems del menú tienen precios válidos', () => {
   for (const b of MENU.burgers) {
-    assert.ok(Object.keys(b.prices).length > 0, b.id);
-    for (const p of Object.values(b.prices)) assert.ok(Number.isInteger(p) && p > 0, b.id);
+    if (b.price != null) {
+      assert.ok(Number.isInteger(b.price) && b.price > 0, b.id);
+    } else {
+      assert.ok(Number.isInteger(b.basePrice) && b.basePrice > 0, b.id);
+      for (const size of ['doble', 'triple']) assert.ok(b.upcharge[size] >= 0, `${b.id} ${size}`);
+    }
   }
   for (const x of [...MENU.sides, ...MENU.drinks]) assert.ok(Number.isInteger(x.price) && x.price >= 0, x.id);
 });
