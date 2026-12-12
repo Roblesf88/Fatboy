@@ -529,3 +529,17 @@ html, body {
   text-shadow: 0 0 0.6rem var(--cyan);
   animation: blink 1.2s steps(2, jump-none) infinite;
 }
+
+/* ---------- EXTRAS (elección múltiple) ---------- */
+.option .check {
+  display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; margin-right: 0.4rem;
+  border: 0.2rem solid #777; border-radius: 0.35rem; font-size: 1.6rem; color: #000; background: #111;
+}
+.option.selected .check { background: var(--green); border-color: var(--green); box-shadow: 0 0 0.8rem var(--green); }
+.option.selected:not(.active) { border-color: var(--green); }
+.options .option.done-row { justify-content: center; border-style: dashed; }
+.options .option.done-row .option-price { display: none; }
+.option.done-row .option-name { color: var(--yellow); }
+.option.done-row.active .option-name { color: #fff; }
+.options:not(.sizes) .option { justify-content: flex-start; }
+.options:not(.sizes) .option .option-price { margin-left: auto; }

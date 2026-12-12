@@ -25,8 +25,11 @@ const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f
 const TABS = [
   { id: 'burgers', name: 'Burgers', add: 'Agregar burger', newName: 'Nueva burger' },
   { id: 'sides', name: 'Acompañamientos', add: 'Agregar acompañamiento', newName: 'Nuevo acompañamiento' },
+  { id: 'sauces', name: 'Salsas', add: 'Agregar salsa', newName: 'Nueva salsa' },
   { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
+  { id: 'extras', name: 'Extras', add: 'Agregar extra', newName: 'Nuevo extra' },
 ];
+const ALL_CATEGORIES = TABS.map((t) => t.id);
 const canUseFolder = typeof window.showDirectoryPicker === 'function';
 // Logo de Organización Robles (encabezado del dashboard).
 const ORG_LOGO_SRC = 'assets/organizacion-robles.webp';
@@ -537,7 +540,7 @@ function renderStatus() {
 // Estado de cada kiosco para el stock: si escribió su ventas-X.js, está
 // conectado a la carpeta y su stock se comparte.
 function kiosksHtml() {
-  const usesStock = ['burgers', 'sides', 'drinks'].some((cat) => ui.menu[cat].some((i) => i.stock != null));
+  const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
   if (!usesStock || !canUseFolder) return '';
   return KIOSK_LETTERS.map((letter) => {
     const sales = ui.sales[letter];
@@ -550,9 +553,9 @@ function kiosksHtml() {
 }
 
 function countsHtml() {
-  const all = [...ui.menu.burgers, ...ui.menu.sides, ...ui.menu.drinks];
+  const all = ALL_CATEGORIES.flatMap((cat) => ui.menu[cat]);
   const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
-  const paused = ['burgers', 'sides', 'drinks'].reduce(
+  const paused = ALL_CATEGORIES.reduce(
     (n, cat) => n + ui.menu[cat].filter((i) => i.available === false || leftFor(cat, i) === 0).length,
     0,
   );
@@ -823,7 +826,9 @@ function renderSales() {
           ${empty}
           ${itemsTable(of('burger'), 'Burgers')}
           ${itemsTable(of('side'), 'Acompañamientos')}
+          ${itemsTable(of('sauce'), 'Salsas')}
           ${itemsTable(of('drink'), 'Bebidas')}
+          ${itemsTable(of('extra'), 'Extras')}
           <p class="muted small">Son los pedidos hechos en los kioscos conectados a la carpeta. Se cobran en la caja, así que un pedido que no se pagó también figura acá.</p>
         </div>
       </div>

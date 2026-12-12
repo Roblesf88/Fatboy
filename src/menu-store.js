@@ -16,8 +16,10 @@ import { cleanMusic } from './music.js';
 
 export const MENU_FILE = 'menu-datos.js';
 export const MENU_GLOBAL = 'FATBOY_MENU';
-export const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna' };
-export const CATEGORIES = ['burgers', 'sides', 'drinks'];
+export const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna', sauces: 'sin-salsa' };
+// Categorías de precio único (todas menos burgers).
+export const SIMPLE_CATEGORIES = ['sides', 'sauces', 'drinks', 'extras'];
+export const CATEGORIES = ['burgers', ...SIMPLE_CATEGORIES];
 export const DEFAULT_STATS = { queso: 3, bacon: 0, crunch: 3 };
 
 /** Precio en pesos enteros. Vacío, negativo o inválido = 99999. */
@@ -130,6 +132,11 @@ export function normalizeMenu(data, fallback) {
 
   const simple = (key) => {
     const noneId = NONE_IDS[key];
+    // Extras: no hay opción "ninguno" (se termina con LISTO).
+    if (!noneId) {
+      const items = Array.isArray(src[key]) ? src[key] : fallback[key];
+      return uniqueIds(items.filter(Boolean).map((i) => cleanSimple(i, null)));
+    }
     const fromFallback = fallback[key].find((i) => i.id === noneId) ?? { id: noneId };
     const items = pick(key).filter(Boolean).map((i) => cleanSimple(i, noneId));
     const none = items.find((i) => i.id === noneId) ?? cleanSimple(fromFallback, noneId);
@@ -137,7 +144,7 @@ export function normalizeMenu(data, fallback) {
     return [...rest, none];
   };
 
-  return { burgers, sides: simple('sides'), drinks: simple('drinks') };
+  return { burgers, ...Object.fromEntries(SIMPLE_CATEGORIES.map((key) => [key, simple(key)])) };
 }
 
 export function slugify(name) {
@@ -176,7 +183,7 @@ export function parseMenuFile(text) {
 
 /** Huella del contenido, para saber si el menú cambió (sin la fecha). */
 export function menuFingerprint(menu) {
-  return JSON.stringify({ burgers: menu.burgers, sides: menu.sides, drinks: menu.drinks });
+  return JSON.stringify(CATEGORIES.map((key) => menu[key]));
 }
 
 /** Ajustes guardados junto al menú. */

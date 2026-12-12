@@ -20,6 +20,7 @@ import {
   formatOrderNumber,
   assignOrderNumber,
   asP2,
+  EXTRAS_DONE,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
 import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
@@ -117,7 +118,9 @@ const esc = (s) =>
 const STEP_TITLES = {
   size: 'ELEGÍ EL TAMAÑO',
   side: 'ELEGÍ EL ACOMPAÑAMIENTO',
+  sauce: 'ELEGÍ TU SALSA',
   drink: 'ELEGÍ LA BEBIDA',
+  extra: 'EXTRAS · HASTA 2',
 };
 
 function maxPatties(burger) {
@@ -253,8 +256,12 @@ function renderStep(view, side = null) {
       const classes = ['option'];
       if (i === view.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
+      if (o.selected) classes.push('selected');
+      if (o.id === EXTRAS_DONE) classes.push('done-row');
       let visual = '';
-      if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      // Extras: casillero que se marca con el botón 1.
+      if (view.screen === 'extra' && o.id !== EXTRAS_DONE) visual = `<span class="check">${o.selected ? '✔' : ''}</span>`;
+      else if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
       else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
       const price = view.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
@@ -555,7 +562,9 @@ function hasStock(menu, item) {
   return (
     menu.burgers.find((b) => b.id === item.burgerId)?.stock != null ||
     menu.sides.find((b) => b.id === item.sideId)?.stock != null ||
-    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null
+    (menu.sauces ?? []).find((b) => b.id === item.sauceId)?.stock != null ||
+    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null ||
+    (item.extraIds ?? []).some((id) => (menu.extras ?? []).find((e) => e.id === id)?.stock != null)
   );
 }
 

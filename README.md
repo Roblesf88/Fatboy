@@ -7,7 +7,7 @@ Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los bot
 
 1. **Inicio**: logo y "Presioná cualquier botón". Se vuelve acá solo tras **30 segundos** sin tocar nada (el contador arriba al centro, estilo juego de pelea, muestra cuánto falta).
 2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
-3. **Subventanas** en orden: tamaño (simple / doble / triple, viene marcada la **doble**), acompañamiento, bebida.
+3. **Subventanas** en orden: tamaño (simple / doble / triple, viene marcada la **doble**), acompañamiento, **salsa** (una sola, sin costo; "Sin salsa" al final), bebida y **extras** (hasta 2, se marcan y se confirma con LISTO / SIN EXTRAS).
 4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **PAGAR**, **OTRA** y **CANCELAR**. Viene marcada **OTRA** (al medio): para pagar hay que moverse a la izquierda. Si el cliente vuelve al pedido con "volver" (desde el pago o desde la grilla), queda marcada **PAGAR**.
 5. **Pago**: muestra el total y **FINALIZAR PEDIDO**. Tarjeta NFC y QR aparecen como "próximamente".
 6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio.
@@ -43,7 +43,7 @@ Dos melodías chiptune originales, generadas en el momento (sin archivos de audi
 
 ### Modo 2 jugadores
 
-La pantalla arranca solo con **1P**. Si el jugador 2 aprieta su botón de avanzar (F), la pantalla se divide: 1P a la izquierda, 2P a la derecha, cada uno con su burger y con su acompañamiento y bebida en su mitad. Los combos de los dos van al **mismo pedido** y salen en el mismo ticket. Paga el 1P (no se puede pagar mientras el 2P está armando un combo). El 2P sale con su botón de volver (G) desde la grilla.
+La pantalla arranca solo con **1P**. Si el jugador 2 aprieta su botón de avanzar (F), la pantalla se divide: 1P a la izquierda, 2P a la derecha, cada uno con su burger y con su acompañamiento, salsa, bebida y extras en su mitad. Los combos de los dos van al **mismo pedido** y salen en el mismo ticket. Paga el 1P (no se puede pagar mientras el 2P está armando un combo). El 2P sale con su botón de volver (G) desde la grilla.
 
 Con dos encoders USB, el segundo joystick conectado es el del jugador 2.
 
@@ -83,7 +83,7 @@ Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mous
 1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Después lo pide siempre, y se bloquea solo a los 5 minutos sin uso.
 2. **Carpeta del kiosco**: la primera vez pide elegir la carpeta donde están `kiosco.html` y `kiosco2.html`. Chrome pregunta dos veces: **Ver archivos** y **Guardar cambios**. Si ofrece **Permitir en cada visita**, elegirlo.
    Conviene que sea una carpeta propia, por ejemplo `C:\FATBOY` o `Escritorio\FATBOY`: Chrome no deja elegir el Escritorio o Descargas sueltos.
-3. **Editar**: pestañas Burgers / Acompañamientos / Bebidas. En cada artículo:
+3. **Editar**: pestañas Burgers / Acompañamientos / Salsas / Bebidas / Extras. En cada artículo:
    - **EN VENTA / PAUSADO**: pausar cuando se agota. En el kiosco aparece **AGOTADO** / **SIN STOCK**.
    - **Precio**. En las burgers: precio de la simple y **% de recargo** para la doble y la triple (muestra el resultado, redondeado a $100). En "Más opciones" se puede cambiar a **precio único** (como los nuggets), el color y las barras de la ficha.
    - **Foto**: clic en la imagen y elegir un archivo. Se achica sola. "quitar foto" vuelve a la ilustración.
@@ -117,7 +117,8 @@ Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas
 El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
 
 - **Burgers**: precio base (simple) y % de recargo para la doble y para la triple. El precio final se redondea a $100.
-- **Nuggets, acompañamientos y bebidas**: un solo precio.
+- **Nuggets, acompañamientos, bebidas y extras**: un solo precio.
+- **Salsas**: vienen en $0 (no tienen costo); se puede poner precio si algún día hace falta.
 - Todos los artículos tienen `available` (pausar por falta de stock) e `image` (foto; si no hay, se usa la ilustración).
 
 Los precios que todavía no tenemos están en **99999**, para cargarlos desde el dashboard.

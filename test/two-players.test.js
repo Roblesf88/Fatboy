@@ -10,7 +10,7 @@ const p2 = (s, ...inputs) => inputs.reduce((st, i) => handleInput(st, i, (t += 1
 
 test('carrito: PAGAR a la izquierda, OTRA al medio (marcada), CANCELAR a la derecha', () => {
   assert.deepEqual(CART_ACTIONS, ['pagar', 'otra', 'cancelar']);
-  const s = p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  const s = p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(s.screen, 'cart');
   assert.equal(optionsFor(s)[s.cursor].id, 'otra');
 });
@@ -38,18 +38,20 @@ test('cada jugador arma su combo por separado y van al mismo pedido', () => {
   assert.equal(optionsFor(asP2(s))[s.p2.cursor].id, 'doble');
   assert.equal(s.p2.screen, 'size');
   assert.equal(s.screen, 'size', '1P no se movió');
-  s = p2(s, 'confirm', 'confirm', 'confirm'); // doble, papas spicy, cola
+  s = p2(s, 'confirm', 'confirm', 'confirm', 'confirm', 'up', 'confirm'); // doble, papas spicy, barbacoa, cola
+  assert.equal(s.p2.screen, 'extra');
+  s = p2(s, 'down', 'confirm'); // ya marcó el último extra; baja a LISTO
   assert.equal(s.cart.length, 1);
-  assert.deepEqual(s.cart[0], { burgerId: 'classic', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' });
+  assert.deepEqual(s.cart[0], { burgerId: 'classic', sizeId: 'doble', sideId: 'papas-spicy', sauceId: 'barbacoa', drinkId: 'cola', extraIds: ['cebolla-caramelizada'] });
   assert.equal(s.p2.screen, 'select');
   assert.match(s.p2.message, /AGREGADO/);
-  s = p1(s, 'confirm', 'confirm', 'confirm'); // doble, papas, cola
+  s = p1(s, 'confirm', 'confirm', 'confirm', 'confirm', 'confirm'); // doble, papas, salsa, cola, sin extras
   assert.equal(s.screen, 'cart');
   assert.equal(s.cart.length, 2);
 });
 
 test('no se puede pagar mientras el 2P arma su combo; al pagar, 2P sale', () => {
-  let s = p2(p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm'), 'confirm');
+  let s = p2(p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm'), 'confirm');
   assert.equal(s.screen, 'cart');
   s = p2(s, 'confirm'); // 2P eligió burger -> tamaño
   s = p1(s, 'left'); // 1P va a PAGAR

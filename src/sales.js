@@ -33,8 +33,11 @@ export function makeOrderRecord(menu, order, letter, at = new Date()) {
     const burger = menu.burgers.find((b) => b.id === item.burgerId);
     const size = SIZES.find((s) => s.id === item.sizeId);
     const side = menu.sides.find((s) => s.id === item.sideId);
+    const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
     const drink = menu.drinks.find((d) => d.id === item.drinkId);
-    const part = (thing) => (thing && !/^ningun/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null);
+    const extras = (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean);
+    const part = (thing) =>
+      thing && !/^ningun|^sin-/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null;
     return {
       burger: burger
         ? {
@@ -45,7 +48,9 @@ export function makeOrderRecord(menu, order, letter, at = new Date()) {
           }
         : null,
       side: part(side),
+      sauce: part(sauce),
       drink: part(drink),
+      extras: extras.map(part),
     };
   });
   return { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
@@ -96,7 +101,9 @@ export function summarize(orders, fromDay, toDay) {
     for (const it of o.items ?? []) {
       addItem('burger', it.burger);
       addItem('side', it.side);
+      addItem('sauce', it.sauce);
       addItem('drink', it.drink);
+      for (const e of it.extras ?? []) addItem('extra', e);
     }
   }
   out.average = out.count ? Math.round(out.total / out.count) : 0;

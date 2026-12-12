@@ -26,10 +26,16 @@ function stockItems(menu, item) {
   const out = [];
   const burger = menu.burgers.find((b) => b.id === item.burgerId);
   const side = menu.sides.find((s) => s.id === item.sideId);
+  const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
   const drink = menu.drinks.find((d) => d.id === item.drinkId);
   if (burger) out.push(['burgers', burger]);
   if (side) out.push(['sides', side]);
+  if (sauce) out.push(['sauces', sauce]);
   if (drink) out.push(['drinks', drink]);
+  for (const id of item.extraIds ?? []) {
+    const extra = (menu.extras ?? []).find((e) => e.id === id);
+    if (extra) out.push(['extras', extra]);
+  }
   return out.filter(([, i]) => i.stock != null);
 }
 
@@ -70,12 +76,15 @@ export function stockLeft(allSales, category, item) {
  */
 export function applyStock(menu, allSales) {
   const map = (category) =>
-    menu[category].map((item) => {
+    (menu[category] ?? []).map((item) => {
       const left = stockLeft(allSales, category, item);
       if (left == null) return item;
       return { ...item, stockLeft: left, available: item.available !== false && left > 0 };
     });
-  return { ...menu, burgers: map('burgers'), sides: map('sides'), drinks: map('drinks') };
+  return {
+    ...menu,
+    ...Object.fromEntries(['burgers', 'sides', 'sauces', 'drinks', 'extras'].map((cat) => [cat, map(cat)])),
+  };
 }
 
 /** Texto de `ventas-X.js`. */

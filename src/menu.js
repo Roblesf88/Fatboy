@@ -148,4 +148,23 @@ export const MENU = {
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
     { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
   ],
+  // Salsas: van después del acompañamiento. Son sin cargo (precio 0, se
+  // puede cambiar desde el dashboard). Se elige una.
+  sauces: [
+    { id: 'barbacoa', name: 'Barbacoa', price: 0, image: null, available: true },
+    { id: 'cheddar', name: 'Cheddar', price: 0, image: null, available: true },
+    { id: 'alioli', name: 'Alioli', price: 0, image: null, available: true },
+    { id: 'ketchup', name: 'Ketchup', price: 0, image: null, available: true },
+    { id: 'mostaza', name: 'Mostaza', price: 0, image: null, available: true },
+    { id: 'sin-salsa', name: 'Sin salsa', price: 0, image: null, available: true },
+  ],
+  // Extras: último paso, se pueden elegir hasta 2 (MAX_EXTRAS en kiosk.js).
+  // Lista de ejemplo, a confirmar.
+  extras: [
+    { id: 'extra-bacon', name: 'Extra bacon', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-cheddar', name: 'Extra cheddar', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-medallon', name: 'Medallón extra', price: MISSING_PRICE, image: null, available: true },
+    { id: 'huevo', name: 'Huevo frito', price: MISSING_PRICE, image: null, available: true },
+    { id: 'cebolla-caramelizada', name: 'Cebolla caramelizada', price: MISSING_PRICE, image: null, available: true },
+  ],
 };

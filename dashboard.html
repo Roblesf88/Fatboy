@@ -677,6 +677,25 @@ const MENU = {
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
     { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
   ],
+  // Salsas: van después del acompañamiento. Son sin cargo (precio 0, se
+  // puede cambiar desde el dashboard). Se elige una.
+  sauces: [
+    { id: 'barbacoa', name: 'Barbacoa', price: 0, image: null, available: true },
+    { id: 'cheddar', name: 'Cheddar', price: 0, image: null, available: true },
+    { id: 'alioli', name: 'Alioli', price: 0, image: null, available: true },
+    { id: 'ketchup', name: 'Ketchup', price: 0, image: null, available: true },
+    { id: 'mostaza', name: 'Mostaza', price: 0, image: null, available: true },
+    { id: 'sin-salsa', name: 'Sin salsa', price: 0, image: null, available: true },
+  ],
+  // Extras: último paso, se pueden elegir hasta 2 (MAX_EXTRAS en kiosk.js).
+  // Lista de ejemplo, a confirmar.
+  extras: [
+    { id: 'extra-bacon', name: 'Extra bacon', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-cheddar', name: 'Extra cheddar', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-medallon', name: 'Medallón extra', price: MISSING_PRICE, image: null, available: true },
+    { id: 'huevo', name: 'Huevo frito', price: MISSING_PRICE, image: null, available: true },
+    { id: 'cebolla-caramelizada', name: 'Cebolla caramelizada', price: MISSING_PRICE, image: null, available: true },
+  ],
 };
 
 // ---- src/menu-store.js ----
@@ -697,8 +716,10 @@ const MENU = {
 
 const MENU_FILE = 'menu-datos.js';
 const MENU_GLOBAL = 'FATBOY_MENU';
-const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna' };
-const CATEGORIES = ['burgers', 'sides', 'drinks'];
+const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna', sauces: 'sin-salsa' };
+// Categorías de precio único (todas menos burgers).
+const SIMPLE_CATEGORIES = ['sides', 'sauces', 'drinks', 'extras'];
+const CATEGORIES = ['burgers', ...SIMPLE_CATEGORIES];
 const DEFAULT_STATS = { queso: 3, bacon: 0, crunch: 3 };
 
 /** Precio en pesos enteros. Vacío, negativo o inválido = 99999. */
@@ -811,6 +832,11 @@ function normalizeMenu(data, fallback) {
 
   const simple = (key) => {
     const noneId = NONE_IDS[key];
+    // Extras: no hay opción "ninguno" (se termina con LISTO).
+    if (!noneId) {
+      const items = Array.isArray(src[key]) ? src[key] : fallback[key];
+      return uniqueIds(items.filter(Boolean).map((i) => cleanSimple(i, null)));
+    }
     const fromFallback = fallback[key].find((i) => i.id === noneId) ?? { id: noneId };
     const items = pick(key).filter(Boolean).map((i) => cleanSimple(i, noneId));
     const none = items.find((i) => i.id === noneId) ?? cleanSimple(fromFallback, noneId);
@@ -818,7 +844,7 @@ function normalizeMenu(data, fallback) {
     return [...rest, none];
   };
 
-  return { burgers, sides: simple('sides'), drinks: simple('drinks') };
+  return { burgers, ...Object.fromEntries(SIMPLE_CATEGORIES.map((key) => [key, simple(key)])) };
 }
 
 function slugify(name) {
@@ -857,7 +883,7 @@ function parseMenuFile(text) {
 
 /** Huella del contenido, para saber si el menú cambió (sin la fecha). */
 function menuFingerprint(menu) {
-  return JSON.stringify({ burgers: menu.burgers, sides: menu.sides, drinks: menu.drinks });
+  return JSON.stringify(CATEGORIES.map((key) => menu[key]));
 }
 
 /** Ajustes guardados junto al menú. */
@@ -897,10 +923,16 @@ function stockItems(menu, item) {
   const out = [];
   const burger = menu.burgers.find((b) => b.id === item.burgerId);
   const side = menu.sides.find((s) => s.id === item.sideId);
+  const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
   const drink = menu.drinks.find((d) => d.id === item.drinkId);
   if (burger) out.push(['burgers', burger]);
   if (side) out.push(['sides', side]);
+  if (sauce) out.push(['sauces', sauce]);
   if (drink) out.push(['drinks', drink]);
+  for (const id of item.extraIds ?? []) {
+    const extra = (menu.extras ?? []).find((e) => e.id === id);
+    if (extra) out.push(['extras', extra]);
+  }
   return out.filter(([, i]) => i.stock != null);
 }
 
@@ -941,12 +973,15 @@ function stockLeft(allSales, category, item) {
  */
 function applyStock(menu, allSales) {
   const map = (category) =>
-    menu[category].map((item) => {
+    (menu[category] ?? []).map((item) => {
       const left = stockLeft(allSales, category, item);
       if (left == null) return item;
       return { ...item, stockLeft: left, available: item.available !== false && left > 0 };
     });
-  return { ...menu, burgers: map('burgers'), sides: map('sides'), drinks: map('drinks') };
+  return {
+    ...menu,
+    ...Object.fromEntries(['burgers', 'sides', 'sauces', 'drinks', 'extras'].map((cat) => [cat, map(cat)])),
+  };
 }
 
 /** Texto de `ventas-X.js`. */
@@ -976,7 +1011,10 @@ function parseSalesFile(text) {
 // con `node --test`.
 //
 // Pantallas:
-//   attract -> select -> size -> side -> drink -> cart -> checkout -> done
+//   attract -> select -> size -> side -> sauce -> drink -> extra -> cart -> checkout -> done
+//
+// "extra" es de elección múltiple: el botón 1 marca o desmarca (hasta
+// MAX_EXTRAS) y la última opción, LISTO, agrega el combo al pedido.
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
@@ -997,6 +1035,8 @@ const CHECKOUT_OPTIONS = [
   { id: 'qr', name: 'QR', available: false },
 ];
 const SELECT_COLUMNS = 3;
+const MAX_EXTRAS = 2;
+const EXTRAS_DONE = 'listo';
 const CART_ACTIONS = ['pagar', 'otra', 'cancelar'];
 // En el carrito el cursor arranca en "otra" (al medio): para pagar hay que
 // moverse a propósito.
@@ -1048,9 +1088,29 @@ function startingPrice(burger) {
 function limitByStock(items, cart, field) {
   return items.map((item) => {
     if (item.stockLeft == null || item.available === false) return item;
-    const taken = cart.filter((c) => c[field] === item.id).length;
+    const taken = cart.filter((c) => (Array.isArray(c[field]) ? c[field].includes(item.id) : c[field] === item.id)).length;
     return item.stockLeft - taken > 0 ? item : { ...item, available: false };
   });
+}
+
+function hasExtras(menu) {
+  return (menu.extras ?? []).length > 0;
+}
+
+function hasSauces(menu) {
+  return (menu.sauces ?? []).length > 0;
+}
+
+// Extras: cada uno con `selected`, y al final LISTO (o SIN EXTRAS).
+function extraOptions(state) {
+  const chosen = state.draft?.extraIds ?? [];
+  const items = limitByStock(state.menu.extras ?? [], state.cart, 'extraIds').map((item) => ({
+    ...item,
+    // Uno ya marcado siempre se puede desmarcar.
+    available: chosen.includes(item.id) ? true : item.available,
+    selected: chosen.includes(item.id),
+  }));
+  return [...items, { id: EXTRAS_DONE, name: chosen.length ? 'Listo' : 'Sin extras', price: 0, available: true }];
 }
 
 function optionsFor(state) {
@@ -1066,8 +1126,12 @@ function optionsFor(state) {
       }));
     case 'side':
       return limitByStock(menu.sides, state.cart, 'sideId');
+    case 'sauce':
+      return limitByStock(menu.sauces ?? [], state.cart, 'sauceId');
     case 'drink':
       return limitByStock(menu.drinks, state.cart, 'drinkId');
+    case 'extra':
+      return extraOptions(state);
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,
@@ -1090,11 +1154,25 @@ function firstAvailable(options) {
   return i === -1 ? 0 : i;
 }
 
+function itemParts(menu, item) {
+  return {
+    burger: findBurger(menu, item.burgerId),
+    side: menu.sides.find((s) => s.id === item.sideId),
+    sauce: (menu.sauces ?? []).find((s) => s.id === item.sauceId),
+    drink: menu.drinks.find((d) => d.id === item.drinkId),
+    extras: (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean),
+  };
+}
+
 function itemPrice(menu, item) {
-  const burger = findBurger(menu, item.burgerId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
-  return (burger ? burgerPrice(burger, item.sizeId) : 0) + (side?.price ?? 0) + (drink?.price ?? 0);
+  const { burger, side, sauce, drink, extras } = itemParts(menu, item);
+  return (
+    (burger ? burgerPrice(burger, item.sizeId) : 0) +
+    (side?.price ?? 0) +
+    (sauce?.price ?? 0) +
+    (drink?.price ?? 0) +
+    extras.reduce((sum, e) => sum + (e.price ?? 0), 0)
+  );
 }
 
 function cartTotal(state) {
@@ -1104,11 +1182,12 @@ function cartTotal(state) {
 function describeItem(menu, item) {
   const burger = findBurger(menu, item.burgerId);
   const size = SIZES.find((s) => s.id === item.sizeId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  const { side, sauce, drink, extras } = itemParts(menu, item);
   const parts = [size && size.id !== 'unica' ? `${burger.name} ${size.name}` : burger.name];
   if (side && side.id !== 'ninguno') parts.push(side.name);
+  if (sauce && sauce.id !== 'sin-salsa') parts.push(`salsa ${sauce.name}`);
   if (drink && drink.id !== 'ninguna') parts.push(drink.name);
+  for (const e of extras) parts.push(e.name);
   return parts.join(' + ');
 }
 
@@ -1179,15 +1258,34 @@ function confirm(state) {
     case 'size':
       return go(state, 'side', { draft: { ...state.draft, sizeId: choice.id } });
 
-    case 'side':
+    case 'side': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      return go(state, 'drink', { draft: { ...state.draft, sideId: choice.id } });
+      const draft = { ...state.draft, sideId: choice.id };
+      return hasSauces(state.menu) ? go(state, 'sauce', { draft }) : go(state, 'drink', { draft });
+    }
+
+    case 'sauce':
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      return go(state, 'drink', { draft: { ...state.draft, sauceId: choice.id } });
 
     case 'drink': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      const item = { ...state.draft, drinkId: choice.id };
-      // Por defecto el cursor queda en "pagar".
-      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: CART_CURSOR });
+      const draft = { ...state.draft, drinkId: choice.id };
+      if (!hasExtras(state.menu)) return addToCart(state, draft);
+      // Arranca en LISTO: para sumar un extra hay que moverse.
+      const next = go(state, 'extra', { draft: { ...draft, extraIds: [] } });
+      return { ...next, cursor: optionsFor(next).length - 1 };
+    }
+
+    case 'extra': {
+      if (choice.id === EXTRAS_DONE) return addToCart(state, state.draft);
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      const chosen = state.draft.extraIds ?? [];
+      if (chosen.includes(choice.id)) {
+        return { ...state, message: null, draft: { ...state.draft, extraIds: chosen.filter((id) => id !== choice.id) } };
+      }
+      if (chosen.length >= MAX_EXTRAS) return { ...state, message: `Máximo ${MAX_EXTRAS} extras` };
+      return { ...state, message: null, draft: { ...state.draft, extraIds: [...chosen, choice.id] } };
     }
 
     case 'cart':
@@ -1233,8 +1331,17 @@ function back(state) {
       }
       return go(state, 'size', { draft: { burgerId: state.draft.burgerId }, cursor: sizeCursor(burger, state.draft.sizeId) });
     }
-    case 'drink':
+    case 'sauce':
       return go(state, 'side', { draft: { burgerId: state.draft.burgerId, sizeId: state.draft.sizeId } });
+    case 'drink': {
+      const { burgerId, sizeId, sideId } = state.draft;
+      if (hasSauces(state.menu)) return go(state, 'sauce', { draft: { burgerId, sizeId, sideId } });
+      return go(state, 'side', { draft: { burgerId, sizeId } });
+    }
+    case 'extra': {
+      const { extraIds, drinkId, ...draft } = state.draft;
+      return go(state, 'drink', { draft });
+    }
     case 'cart':
       // Volver desde el carrito equivale a "otra": el carrito se conserva.
       return go(state, 'select', { draft: null });
@@ -1245,6 +1352,13 @@ function back(state) {
     default:
       return state;
   }
+}
+
+// El combo terminado va al pedido; en el carrito queda marcada "otra".
+function addToCart(state, item) {
+  const { extraIds, ...rest } = item;
+  const clean = extraIds && extraIds.length ? { ...rest, extraIds } : rest;
+  return go(state, 'cart', { cart: [...state.cart, clean], draft: null, cursor: CART_CURSOR });
 }
 
 function sizeCursor(burger, sizeId) {
@@ -1276,7 +1390,7 @@ function handleInput(state, input, now, player = 1) {
 
 // ---------- jugador 2 ----------
 
-const P2_SCREENS = ['select', 'size', 'side', 'drink'];
+const P2_SCREENS = ['select', 'size', 'side', 'sauce', 'drink', 'extra'];
 
 /** Estado "como si" el jugador 2 fuera el que juega, para reusar la lógica. */
 function asP2(state) {
@@ -1390,8 +1504,11 @@ function makeOrderRecord(menu, order, letter, at = new Date()) {
     const burger = menu.burgers.find((b) => b.id === item.burgerId);
     const size = SIZES.find((s) => s.id === item.sizeId);
     const side = menu.sides.find((s) => s.id === item.sideId);
+    const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
     const drink = menu.drinks.find((d) => d.id === item.drinkId);
-    const part = (thing) => (thing && !/^ningun/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null);
+    const extras = (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean);
+    const part = (thing) =>
+      thing && !/^ningun|^sin-/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null;
     return {
       burger: burger
         ? {
@@ -1402,7 +1519,9 @@ function makeOrderRecord(menu, order, letter, at = new Date()) {
           }
         : null,
       side: part(side),
+      sauce: part(sauce),
       drink: part(drink),
+      extras: extras.map(part),
     };
   });
   return { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
@@ -1453,7 +1572,9 @@ function summarize(orders, fromDay, toDay) {
     for (const it of o.items ?? []) {
       addItem('burger', it.burger);
       addItem('side', it.side);
+      addItem('sauce', it.sauce);
       addItem('drink', it.drink);
+      for (const e of it.extras ?? []) addItem('extra', e);
     }
   }
   out.average = out.count ? Math.round(out.total / out.count) : 0;
@@ -1534,8 +1655,11 @@ const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f
 const TABS = [
   { id: 'burgers', name: 'Burgers', add: 'Agregar burger', newName: 'Nueva burger' },
   { id: 'sides', name: 'Acompañamientos', add: 'Agregar acompañamiento', newName: 'Nuevo acompañamiento' },
+  { id: 'sauces', name: 'Salsas', add: 'Agregar salsa', newName: 'Nueva salsa' },
   { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
+  { id: 'extras', name: 'Extras', add: 'Agregar extra', newName: 'Nuevo extra' },
 ];
+const ALL_CATEGORIES = TABS.map((t) => t.id);
 const canUseFolder = typeof window.showDirectoryPicker === 'function';
 // Logo de Organización Robles (encabezado del dashboard).
 const ORG_LOGO_SRC = 'data:image/webp;base64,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';
@@ -2046,7 +2170,7 @@ function renderStatus() {
 // Estado de cada kiosco para el stock: si escribió su ventas-X.js, está
 // conectado a la carpeta y su stock se comparte.
 function kiosksHtml() {
-  const usesStock = ['burgers', 'sides', 'drinks'].some((cat) => ui.menu[cat].some((i) => i.stock != null));
+  const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
   if (!usesStock || !canUseFolder) return '';
   return KIOSK_LETTERS.map((letter) => {
     const sales = ui.sales[letter];
@@ -2059,9 +2183,9 @@ function kiosksHtml() {
 }
 
 function countsHtml() {
-  const all = [...ui.menu.burgers, ...ui.menu.sides, ...ui.menu.drinks];
+  const all = ALL_CATEGORIES.flatMap((cat) => ui.menu[cat]);
   const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
-  const paused = ['burgers', 'sides', 'drinks'].reduce(
+  const paused = ALL_CATEGORIES.reduce(
     (n, cat) => n + ui.menu[cat].filter((i) => i.available === false || leftFor(cat, i) === 0).length,
     0,
   );
@@ -2332,7 +2456,9 @@ function renderSales() {
           ${empty}
           ${itemsTable(of('burger'), 'Burgers')}
           ${itemsTable(of('side'), 'Acompañamientos')}
+          ${itemsTable(of('sauce'), 'Salsas')}
           ${itemsTable(of('drink'), 'Bebidas')}
+          ${itemsTable(of('extra'), 'Extras')}
           <p class="muted small">Son los pedidos hechos en los kioscos conectados a la carpeta. Se cobran en la caja, así que un pedido que no se pagó también figura acá.</p>
         </div>
       </div>

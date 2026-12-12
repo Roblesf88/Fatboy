@@ -538,6 +538,20 @@ html, body {
   animation: blink 1.2s steps(2, jump-none) infinite;
 }
 
+/* ---------- EXTRAS (elección múltiple) ---------- */
+.option .check {
+  display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; margin-right: 0.4rem;
+  border: 0.2rem solid #777; border-radius: 0.35rem; font-size: 1.6rem; color: #000; background: #111;
+}
+.option.selected .check { background: var(--green); border-color: var(--green); box-shadow: 0 0 0.8rem var(--green); }
+.option.selected:not(.active) { border-color: var(--green); }
+.options .option.done-row { justify-content: center; border-style: dashed; }
+.options .option.done-row .option-price { display: none; }
+.option.done-row .option-name { color: var(--yellow); }
+.option.done-row.active .option-name { color: #fff; }
+.options:not(.sizes) .option { justify-content: flex-start; }
+.options:not(.sizes) .option .option-price { margin-left: auto; }
+
 </style>
   </head>
   <body>
@@ -1081,6 +1095,25 @@ const MENU = {
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
     { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
   ],
+  // Salsas: van después del acompañamiento. Son sin cargo (precio 0, se
+  // puede cambiar desde el dashboard). Se elige una.
+  sauces: [
+    { id: 'barbacoa', name: 'Barbacoa', price: 0, image: null, available: true },
+    { id: 'cheddar', name: 'Cheddar', price: 0, image: null, available: true },
+    { id: 'alioli', name: 'Alioli', price: 0, image: null, available: true },
+    { id: 'ketchup', name: 'Ketchup', price: 0, image: null, available: true },
+    { id: 'mostaza', name: 'Mostaza', price: 0, image: null, available: true },
+    { id: 'sin-salsa', name: 'Sin salsa', price: 0, image: null, available: true },
+  ],
+  // Extras: último paso, se pueden elegir hasta 2 (MAX_EXTRAS en kiosk.js).
+  // Lista de ejemplo, a confirmar.
+  extras: [
+    { id: 'extra-bacon', name: 'Extra bacon', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-cheddar', name: 'Extra cheddar', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-medallon', name: 'Medallón extra', price: MISSING_PRICE, image: null, available: true },
+    { id: 'huevo', name: 'Huevo frito', price: MISSING_PRICE, image: null, available: true },
+    { id: 'cebolla-caramelizada', name: 'Cebolla caramelizada', price: MISSING_PRICE, image: null, available: true },
+  ],
 };
 
 // ---- src/menu-store.js ----
@@ -1101,8 +1134,10 @@ const MENU = {
 
 const MENU_FILE = 'menu-datos.js';
 const MENU_GLOBAL = 'FATBOY_MENU';
-const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna' };
-const CATEGORIES = ['burgers', 'sides', 'drinks'];
+const NONE_IDS = { sides: 'ninguno', drinks: 'ninguna', sauces: 'sin-salsa' };
+// Categorías de precio único (todas menos burgers).
+const SIMPLE_CATEGORIES = ['sides', 'sauces', 'drinks', 'extras'];
+const CATEGORIES = ['burgers', ...SIMPLE_CATEGORIES];
 const DEFAULT_STATS = { queso: 3, bacon: 0, crunch: 3 };
 
 /** Precio en pesos enteros. Vacío, negativo o inválido = 99999. */
@@ -1215,6 +1250,11 @@ function normalizeMenu(data, fallback) {
 
   const simple = (key) => {
     const noneId = NONE_IDS[key];
+    // Extras: no hay opción "ninguno" (se termina con LISTO).
+    if (!noneId) {
+      const items = Array.isArray(src[key]) ? src[key] : fallback[key];
+      return uniqueIds(items.filter(Boolean).map((i) => cleanSimple(i, null)));
+    }
     const fromFallback = fallback[key].find((i) => i.id === noneId) ?? { id: noneId };
     const items = pick(key).filter(Boolean).map((i) => cleanSimple(i, noneId));
     const none = items.find((i) => i.id === noneId) ?? cleanSimple(fromFallback, noneId);
@@ -1222,7 +1262,7 @@ function normalizeMenu(data, fallback) {
     return [...rest, none];
   };
 
-  return { burgers, sides: simple('sides'), drinks: simple('drinks') };
+  return { burgers, ...Object.fromEntries(SIMPLE_CATEGORIES.map((key) => [key, simple(key)])) };
 }
 
 function slugify(name) {
@@ -1261,7 +1301,7 @@ function parseMenuFile(text) {
 
 /** Huella del contenido, para saber si el menú cambió (sin la fecha). */
 function menuFingerprint(menu) {
-  return JSON.stringify({ burgers: menu.burgers, sides: menu.sides, drinks: menu.drinks });
+  return JSON.stringify(CATEGORIES.map((key) => menu[key]));
 }
 
 /** Ajustes guardados junto al menú. */
@@ -1301,10 +1341,16 @@ function stockItems(menu, item) {
   const out = [];
   const burger = menu.burgers.find((b) => b.id === item.burgerId);
   const side = menu.sides.find((s) => s.id === item.sideId);
+  const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
   const drink = menu.drinks.find((d) => d.id === item.drinkId);
   if (burger) out.push(['burgers', burger]);
   if (side) out.push(['sides', side]);
+  if (sauce) out.push(['sauces', sauce]);
   if (drink) out.push(['drinks', drink]);
+  for (const id of item.extraIds ?? []) {
+    const extra = (menu.extras ?? []).find((e) => e.id === id);
+    if (extra) out.push(['extras', extra]);
+  }
   return out.filter(([, i]) => i.stock != null);
 }
 
@@ -1345,12 +1391,15 @@ function stockLeft(allSales, category, item) {
  */
 function applyStock(menu, allSales) {
   const map = (category) =>
-    menu[category].map((item) => {
+    (menu[category] ?? []).map((item) => {
       const left = stockLeft(allSales, category, item);
       if (left == null) return item;
       return { ...item, stockLeft: left, available: item.available !== false && left > 0 };
     });
-  return { ...menu, burgers: map('burgers'), sides: map('sides'), drinks: map('drinks') };
+  return {
+    ...menu,
+    ...Object.fromEntries(['burgers', 'sides', 'sauces', 'drinks', 'extras'].map((cat) => [cat, map(cat)])),
+  };
 }
 
 /** Texto de `ventas-X.js`. */
@@ -1380,7 +1429,10 @@ function parseSalesFile(text) {
 // con `node --test`.
 //
 // Pantallas:
-//   attract -> select -> size -> side -> drink -> cart -> checkout -> done
+//   attract -> select -> size -> side -> sauce -> drink -> extra -> cart -> checkout -> done
+//
+// "extra" es de elección múltiple: el botón 1 marca o desmarca (hasta
+// MAX_EXTRAS) y la última opción, LISTO, agrega el combo al pedido.
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
@@ -1401,6 +1453,8 @@ const CHECKOUT_OPTIONS = [
   { id: 'qr', name: 'QR', available: false },
 ];
 const SELECT_COLUMNS = 3;
+const MAX_EXTRAS = 2;
+const EXTRAS_DONE = 'listo';
 const CART_ACTIONS = ['pagar', 'otra', 'cancelar'];
 // En el carrito el cursor arranca en "otra" (al medio): para pagar hay que
 // moverse a propósito.
@@ -1452,9 +1506,29 @@ function startingPrice(burger) {
 function limitByStock(items, cart, field) {
   return items.map((item) => {
     if (item.stockLeft == null || item.available === false) return item;
-    const taken = cart.filter((c) => c[field] === item.id).length;
+    const taken = cart.filter((c) => (Array.isArray(c[field]) ? c[field].includes(item.id) : c[field] === item.id)).length;
     return item.stockLeft - taken > 0 ? item : { ...item, available: false };
   });
+}
+
+function hasExtras(menu) {
+  return (menu.extras ?? []).length > 0;
+}
+
+function hasSauces(menu) {
+  return (menu.sauces ?? []).length > 0;
+}
+
+// Extras: cada uno con `selected`, y al final LISTO (o SIN EXTRAS).
+function extraOptions(state) {
+  const chosen = state.draft?.extraIds ?? [];
+  const items = limitByStock(state.menu.extras ?? [], state.cart, 'extraIds').map((item) => ({
+    ...item,
+    // Uno ya marcado siempre se puede desmarcar.
+    available: chosen.includes(item.id) ? true : item.available,
+    selected: chosen.includes(item.id),
+  }));
+  return [...items, { id: EXTRAS_DONE, name: chosen.length ? 'Listo' : 'Sin extras', price: 0, available: true }];
 }
 
 function optionsFor(state) {
@@ -1470,8 +1544,12 @@ function optionsFor(state) {
       }));
     case 'side':
       return limitByStock(menu.sides, state.cart, 'sideId');
+    case 'sauce':
+      return limitByStock(menu.sauces ?? [], state.cart, 'sauceId');
     case 'drink':
       return limitByStock(menu.drinks, state.cart, 'drinkId');
+    case 'extra':
+      return extraOptions(state);
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,
@@ -1494,11 +1572,25 @@ function firstAvailable(options) {
   return i === -1 ? 0 : i;
 }
 
+function itemParts(menu, item) {
+  return {
+    burger: findBurger(menu, item.burgerId),
+    side: menu.sides.find((s) => s.id === item.sideId),
+    sauce: (menu.sauces ?? []).find((s) => s.id === item.sauceId),
+    drink: menu.drinks.find((d) => d.id === item.drinkId),
+    extras: (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean),
+  };
+}
+
 function itemPrice(menu, item) {
-  const burger = findBurger(menu, item.burgerId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
-  return (burger ? burgerPrice(burger, item.sizeId) : 0) + (side?.price ?? 0) + (drink?.price ?? 0);
+  const { burger, side, sauce, drink, extras } = itemParts(menu, item);
+  return (
+    (burger ? burgerPrice(burger, item.sizeId) : 0) +
+    (side?.price ?? 0) +
+    (sauce?.price ?? 0) +
+    (drink?.price ?? 0) +
+    extras.reduce((sum, e) => sum + (e.price ?? 0), 0)
+  );
 }
 
 function cartTotal(state) {
@@ -1508,11 +1600,12 @@ function cartTotal(state) {
 function describeItem(menu, item) {
   const burger = findBurger(menu, item.burgerId);
   const size = SIZES.find((s) => s.id === item.sizeId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  const { side, sauce, drink, extras } = itemParts(menu, item);
   const parts = [size && size.id !== 'unica' ? `${burger.name} ${size.name}` : burger.name];
   if (side && side.id !== 'ninguno') parts.push(side.name);
+  if (sauce && sauce.id !== 'sin-salsa') parts.push(`salsa ${sauce.name}`);
   if (drink && drink.id !== 'ninguna') parts.push(drink.name);
+  for (const e of extras) parts.push(e.name);
   return parts.join(' + ');
 }
 
@@ -1583,15 +1676,34 @@ function confirm(state) {
     case 'size':
       return go(state, 'side', { draft: { ...state.draft, sizeId: choice.id } });
 
-    case 'side':
+    case 'side': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      return go(state, 'drink', { draft: { ...state.draft, sideId: choice.id } });
+      const draft = { ...state.draft, sideId: choice.id };
+      return hasSauces(state.menu) ? go(state, 'sauce', { draft }) : go(state, 'drink', { draft });
+    }
+
+    case 'sauce':
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      return go(state, 'drink', { draft: { ...state.draft, sauceId: choice.id } });
 
     case 'drink': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      const item = { ...state.draft, drinkId: choice.id };
-      // Por defecto el cursor queda en "pagar".
-      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: CART_CURSOR });
+      const draft = { ...state.draft, drinkId: choice.id };
+      if (!hasExtras(state.menu)) return addToCart(state, draft);
+      // Arranca en LISTO: para sumar un extra hay que moverse.
+      const next = go(state, 'extra', { draft: { ...draft, extraIds: [] } });
+      return { ...next, cursor: optionsFor(next).length - 1 };
+    }
+
+    case 'extra': {
+      if (choice.id === EXTRAS_DONE) return addToCart(state, state.draft);
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      const chosen = state.draft.extraIds ?? [];
+      if (chosen.includes(choice.id)) {
+        return { ...state, message: null, draft: { ...state.draft, extraIds: chosen.filter((id) => id !== choice.id) } };
+      }
+      if (chosen.length >= MAX_EXTRAS) return { ...state, message: `Máximo ${MAX_EXTRAS} extras` };
+      return { ...state, message: null, draft: { ...state.draft, extraIds: [...chosen, choice.id] } };
     }
 
     case 'cart':
@@ -1637,8 +1749,17 @@ function back(state) {
       }
       return go(state, 'size', { draft: { burgerId: state.draft.burgerId }, cursor: sizeCursor(burger, state.draft.sizeId) });
     }
-    case 'drink':
+    case 'sauce':
       return go(state, 'side', { draft: { burgerId: state.draft.burgerId, sizeId: state.draft.sizeId } });
+    case 'drink': {
+      const { burgerId, sizeId, sideId } = state.draft;
+      if (hasSauces(state.menu)) return go(state, 'sauce', { draft: { burgerId, sizeId, sideId } });
+      return go(state, 'side', { draft: { burgerId, sizeId } });
+    }
+    case 'extra': {
+      const { extraIds, drinkId, ...draft } = state.draft;
+      return go(state, 'drink', { draft });
+    }
     case 'cart':
       // Volver desde el carrito equivale a "otra": el carrito se conserva.
       return go(state, 'select', { draft: null });
@@ -1649,6 +1770,13 @@ function back(state) {
     default:
       return state;
   }
+}
+
+// El combo terminado va al pedido; en el carrito queda marcada "otra".
+function addToCart(state, item) {
+  const { extraIds, ...rest } = item;
+  const clean = extraIds && extraIds.length ? { ...rest, extraIds } : rest;
+  return go(state, 'cart', { cart: [...state.cart, clean], draft: null, cursor: CART_CURSOR });
 }
 
 function sizeCursor(burger, sizeId) {
@@ -1680,7 +1808,7 @@ function handleInput(state, input, now, player = 1) {
 
 // ---------- jugador 2 ----------
 
-const P2_SCREENS = ['select', 'size', 'side', 'drink'];
+const P2_SCREENS = ['select', 'size', 'side', 'sauce', 'drink', 'extra'];
 
 /** Estado "como si" el jugador 2 fuera el que juega, para reusar la lógica. */
 function asP2(state) {
@@ -1794,8 +1922,11 @@ function makeOrderRecord(menu, order, letter, at = new Date()) {
     const burger = menu.burgers.find((b) => b.id === item.burgerId);
     const size = SIZES.find((s) => s.id === item.sizeId);
     const side = menu.sides.find((s) => s.id === item.sideId);
+    const sauce = (menu.sauces ?? []).find((s) => s.id === item.sauceId);
     const drink = menu.drinks.find((d) => d.id === item.drinkId);
-    const part = (thing) => (thing && !/^ningun/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null);
+    const extras = (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean);
+    const part = (thing) =>
+      thing && !/^ningun|^sin-/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null;
     return {
       burger: burger
         ? {
@@ -1806,7 +1937,9 @@ function makeOrderRecord(menu, order, letter, at = new Date()) {
           }
         : null,
       side: part(side),
+      sauce: part(sauce),
       drink: part(drink),
+      extras: extras.map(part),
     };
   });
   return { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
@@ -1857,7 +1990,9 @@ function summarize(orders, fromDay, toDay) {
     for (const it of o.items ?? []) {
       addItem('burger', it.burger);
       addItem('side', it.side);
+      addItem('sauce', it.sauce);
       addItem('drink', it.drink);
+      for (const e of it.extras ?? []) addItem('extra', e);
     }
   }
   out.average = out.count ? Math.round(out.total / out.count) : 0;
@@ -2154,7 +2289,9 @@ const esc = (s) =>
 const STEP_TITLES = {
   size: 'ELEGÍ EL TAMAÑO',
   side: 'ELEGÍ EL ACOMPAÑAMIENTO',
+  sauce: 'ELEGÍ TU SALSA',
   drink: 'ELEGÍ LA BEBIDA',
+  extra: 'EXTRAS · HASTA 2',
 };
 
 function maxPatties(burger) {
@@ -2290,8 +2427,12 @@ function renderStep(view, side = null) {
       const classes = ['option'];
       if (i === view.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
+      if (o.selected) classes.push('selected');
+      if (o.id === EXTRAS_DONE) classes.push('done-row');
       let visual = '';
-      if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      // Extras: casillero que se marca con el botón 1.
+      if (view.screen === 'extra' && o.id !== EXTRAS_DONE) visual = `<span class="check">${o.selected ? '✔' : ''}</span>`;
+      else if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
       else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
       const price = view.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
@@ -2592,7 +2733,9 @@ function hasStock(menu, item) {
   return (
     menu.burgers.find((b) => b.id === item.burgerId)?.stock != null ||
     menu.sides.find((b) => b.id === item.sideId)?.stock != null ||
-    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null
+    (menu.sauces ?? []).find((b) => b.id === item.sauceId)?.stock != null ||
+    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null ||
+    (item.extraIds ?? []).some((id) => (menu.extras ?? []).find((e) => e.id === id)?.stock != null)
   );
 }
 

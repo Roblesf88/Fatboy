@@ -2,7 +2,10 @@
 // con `node --test`.
 //
 // Pantallas:
-//   attract -> select -> size -> side -> drink -> cart -> checkout -> done
+//   attract -> select -> size -> side -> sauce -> drink -> extra -> cart -> checkout -> done
+//
+// "extra" es de elección múltiple: el botón 1 marca o desmarca (hasta
+// MAX_EXTRAS) y la última opción, LISTO, agrega el combo al pedido.
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
@@ -24,6 +27,8 @@ export const CHECKOUT_OPTIONS = [
   { id: 'qr', name: 'QR', available: false },
 ];
 export const SELECT_COLUMNS = 3;
+export const MAX_EXTRAS = 2;
+export const EXTRAS_DONE = 'listo';
 export const CART_ACTIONS = ['pagar', 'otra', 'cancelar'];
 // En el carrito el cursor arranca en "otra" (al medio): para pagar hay que
 // moverse a propósito.
@@ -75,9 +80,29 @@ export function startingPrice(burger) {
 function limitByStock(items, cart, field) {
   return items.map((item) => {
     if (item.stockLeft == null || item.available === false) return item;
-    const taken = cart.filter((c) => c[field] === item.id).length;
+    const taken = cart.filter((c) => (Array.isArray(c[field]) ? c[field].includes(item.id) : c[field] === item.id)).length;
     return item.stockLeft - taken > 0 ? item : { ...item, available: false };
   });
+}
+
+function hasExtras(menu) {
+  return (menu.extras ?? []).length > 0;
+}
+
+function hasSauces(menu) {
+  return (menu.sauces ?? []).length > 0;
+}
+
+// Extras: cada uno con `selected`, y al final LISTO (o SIN EXTRAS).
+function extraOptions(state) {
+  const chosen = state.draft?.extraIds ?? [];
+  const items = limitByStock(state.menu.extras ?? [], state.cart, 'extraIds').map((item) => ({
+    ...item,
+    // Uno ya marcado siempre se puede desmarcar.
+    available: chosen.includes(item.id) ? true : item.available,
+    selected: chosen.includes(item.id),
+  }));
+  return [...items, { id: EXTRAS_DONE, name: chosen.length ? 'Listo' : 'Sin extras', price: 0, available: true }];
 }
 
 export function optionsFor(state) {
@@ -93,8 +118,12 @@ export function optionsFor(state) {
       }));
     case 'side':
       return limitByStock(menu.sides, state.cart, 'sideId');
+    case 'sauce':
+      return limitByStock(menu.sauces ?? [], state.cart, 'sauceId');
     case 'drink':
       return limitByStock(menu.drinks, state.cart, 'drinkId');
+    case 'extra':
+      return extraOptions(state);
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,
@@ -117,11 +146,25 @@ function firstAvailable(options) {
   return i === -1 ? 0 : i;
 }
 
+function itemParts(menu, item) {
+  return {
+    burger: findBurger(menu, item.burgerId),
+    side: menu.sides.find((s) => s.id === item.sideId),
+    sauce: (menu.sauces ?? []).find((s) => s.id === item.sauceId),
+    drink: menu.drinks.find((d) => d.id === item.drinkId),
+    extras: (item.extraIds ?? []).map((id) => (menu.extras ?? []).find((e) => e.id === id)).filter(Boolean),
+  };
+}
+
 export function itemPrice(menu, item) {
-  const burger = findBurger(menu, item.burgerId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
-  return (burger ? burgerPrice(burger, item.sizeId) : 0) + (side?.price ?? 0) + (drink?.price ?? 0);
+  const { burger, side, sauce, drink, extras } = itemParts(menu, item);
+  return (
+    (burger ? burgerPrice(burger, item.sizeId) : 0) +
+    (side?.price ?? 0) +
+    (sauce?.price ?? 0) +
+    (drink?.price ?? 0) +
+    extras.reduce((sum, e) => sum + (e.price ?? 0), 0)
+  );
 }
 
 export function cartTotal(state) {
@@ -131,11 +174,12 @@ export function cartTotal(state) {
 export function describeItem(menu, item) {
   const burger = findBurger(menu, item.burgerId);
   const size = SIZES.find((s) => s.id === item.sizeId);
-  const side = menu.sides.find((s) => s.id === item.sideId);
-  const drink = menu.drinks.find((d) => d.id === item.drinkId);
+  const { side, sauce, drink, extras } = itemParts(menu, item);
   const parts = [size && size.id !== 'unica' ? `${burger.name} ${size.name}` : burger.name];
   if (side && side.id !== 'ninguno') parts.push(side.name);
+  if (sauce && sauce.id !== 'sin-salsa') parts.push(`salsa ${sauce.name}`);
   if (drink && drink.id !== 'ninguna') parts.push(drink.name);
+  for (const e of extras) parts.push(e.name);
   return parts.join(' + ');
 }
 
@@ -206,15 +250,34 @@ function confirm(state) {
     case 'size':
       return go(state, 'side', { draft: { ...state.draft, sizeId: choice.id } });
 
-    case 'side':
+    case 'side': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      return go(state, 'drink', { draft: { ...state.draft, sideId: choice.id } });
+      const draft = { ...state.draft, sideId: choice.id };
+      return hasSauces(state.menu) ? go(state, 'sauce', { draft }) : go(state, 'drink', { draft });
+    }
+
+    case 'sauce':
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      return go(state, 'drink', { draft: { ...state.draft, sauceId: choice.id } });
 
     case 'drink': {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
-      const item = { ...state.draft, drinkId: choice.id };
-      // Por defecto el cursor queda en "pagar".
-      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: CART_CURSOR });
+      const draft = { ...state.draft, drinkId: choice.id };
+      if (!hasExtras(state.menu)) return addToCart(state, draft);
+      // Arranca en LISTO: para sumar un extra hay que moverse.
+      const next = go(state, 'extra', { draft: { ...draft, extraIds: [] } });
+      return { ...next, cursor: optionsFor(next).length - 1 };
+    }
+
+    case 'extra': {
+      if (choice.id === EXTRAS_DONE) return addToCart(state, state.draft);
+      if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
+      const chosen = state.draft.extraIds ?? [];
+      if (chosen.includes(choice.id)) {
+        return { ...state, message: null, draft: { ...state.draft, extraIds: chosen.filter((id) => id !== choice.id) } };
+      }
+      if (chosen.length >= MAX_EXTRAS) return { ...state, message: `Máximo ${MAX_EXTRAS} extras` };
+      return { ...state, message: null, draft: { ...state.draft, extraIds: [...chosen, choice.id] } };
     }
 
     case 'cart':
@@ -260,8 +323,17 @@ function back(state) {
       }
       return go(state, 'size', { draft: { burgerId: state.draft.burgerId }, cursor: sizeCursor(burger, state.draft.sizeId) });
     }
-    case 'drink':
+    case 'sauce':
       return go(state, 'side', { draft: { burgerId: state.draft.burgerId, sizeId: state.draft.sizeId } });
+    case 'drink': {
+      const { burgerId, sizeId, sideId } = state.draft;
+      if (hasSauces(state.menu)) return go(state, 'sauce', { draft: { burgerId, sizeId, sideId } });
+      return go(state, 'side', { draft: { burgerId, sizeId } });
+    }
+    case 'extra': {
+      const { extraIds, drinkId, ...draft } = state.draft;
+      return go(state, 'drink', { draft });
+    }
     case 'cart':
       // Volver desde el carrito equivale a "otra": el carrito se conserva.
       return go(state, 'select', { draft: null });
@@ -272,6 +344,13 @@ function back(state) {
     default:
       return state;
   }
+}
+
+// El combo terminado va al pedido; en el carrito queda marcada "otra".
+function addToCart(state, item) {
+  const { extraIds, ...rest } = item;
+  const clean = extraIds && extraIds.length ? { ...rest, extraIds } : rest;
+  return go(state, 'cart', { cart: [...state.cart, clean], draft: null, cursor: CART_CURSOR });
 }
 
 function sizeCursor(burger, sizeId) {
@@ -303,7 +382,7 @@ export function handleInput(state, input, now, player = 1) {
 
 // ---------- jugador 2 ----------
 
-const P2_SCREENS = ['select', 'size', 'side', 'drink'];
+const P2_SCREENS = ['select', 'size', 'side', 'sauce', 'drink', 'extra'];
 
 /** Estado "como si" el jugador 2 fuera el que juega, para reusar la lógica. */
 export function asP2(state) {
