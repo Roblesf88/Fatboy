@@ -13,11 +13,35 @@ import {
   secondsUntilIdle,
   sizeOptions,
   startingPrice,
+  nextOrderCounter,
+  formatOrderNumber,
+  assignOrderNumber,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
 const root = document.getElementById('app');
+
+// Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B.
+// En desarrollo se puede elegir con ?kiosco=B.
+const KIOSK_LETTER = (
+  globalThis.FATBOY_KIOSK_LETTER ||
+  new URLSearchParams(location.search).get('kiosco') ||
+  'A'
+).toUpperCase();
+const COUNTER_KEY = `fatboy.pedido.${KIOSK_LETTER}`;
+
+function takeOrderNumber() {
+  let previous = 0;
+  try {
+    previous = Number.parseInt(localStorage.getItem(COUNTER_KEY), 10);
+  } catch {}
+  const counter = nextOrderCounter(previous);
+  try {
+    localStorage.setItem(COUNTER_KEY, String(counter));
+  } catch {}
+  return formatOrderNumber(KIOSK_LETTER, counter);
+}
 let state = createState(MENU, Date.now());
 
 const esc = (s) =>
@@ -169,6 +193,18 @@ function renderCartBar() {
 }
 
 function renderCheckout(now) {
+  const options = optionsFor(state)
+    .map((o, i) => {
+      const classes = ['pay-option', o.id];
+      if (i === state.cursor) classes.push('active');
+      if (o.available === false) classes.push('disabled');
+      return `
+        <div class="${classes.join(' ')}">
+          <span class="pay-name">${esc(o.name)}</span>
+          ${o.available === false ? '<span class="pay-soon">PRÓXIMAMENTE</span>' : '<span class="pay-sub">Imprimí tu ticket y pagá en la caja</span>'}
+        </div>`;
+    })
+    .join('');
   return `
     <section class="screen checkout">
       <header class="hud">
@@ -178,10 +214,59 @@ function renderCheckout(now) {
       </header>
       <div class="checkout-body">
         <div class="checkout-total">TOTAL<br><b>${formatPrice(cartTotal(state))}</b></div>
-        <p class="coming-soon">Pago con tarjeta NFC o QR: próximamente.</p>
-        <p class="hint">Botón 2 para volver al pedido</p>
+        <div class="pay-options">${options}</div>
+        <p class="hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER AL PEDIDO</p>
       </div>
+      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
     </section>`;
+}
+
+function renderDone() {
+  const { order } = state;
+  return `
+    <section class="screen done">
+      <div class="neon-frame"></div>
+      <div class="done-kicker">¡PEDIDO LISTO!</div>
+      <div class="done-label">TU NÚMERO</div>
+      <div class="done-number">${esc(order?.number ?? '')}</div>
+      <p class="done-steps">Retirá tus <b>2 tickets</b>, pagá en la <b>caja</b><br>y guardá el sellado para retirar tu pedido.</p>
+      <p class="hashtag">#POSTA</p>
+    </section>`;
+}
+
+// Ticket impreso: dos copias iguales (caja y cliente).
+function ticketHtml(order) {
+  const date = new Date(order.createdAt || Date.now());
+  const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  const lines = order.items
+    .map((item) => `<tr><td>${esc(describeItem(MENU, item))}</td><td class="r">${formatPrice(itemPrice(MENU, item))}</td></tr>`)
+    .join('');
+  return `
+    <div class="ticket">
+      <div class="t-brand">FATBOY BURGERS</div>
+      <div class="t-sub">Top Quality · American Style</div>
+      <div class="t-label">PEDIDO</div>
+      <div class="t-number">${esc(order.number)}</div>
+      <div class="t-meta">${esc(when)} · Kiosco ${esc(KIOSK_LETTER)}</div>
+      <table class="t-items">${lines}</table>
+      <div class="t-total"><span>TOTAL</span><span>${formatPrice(order.total)}</span></div>
+      <div class="t-pay">PAGAR EN CAJA</div>
+      <div class="t-stamp">SELLO PAGADO</div>
+      <div class="t-foot">#POSTA</div>
+    </div>`;
+}
+
+function printOrder(order) {
+  let area = document.getElementById('print-area');
+  if (!area) {
+    area = document.createElement('div');
+    area.id = 'print-area';
+    document.body.appendChild(area);
+  }
+  area.innerHTML = ticketHtml(order) + ticketHtml(order);
+  // Con Chrome abierto con --kiosk-printing (ver iniciar-kiosco.bat) imprime
+  // directo en la impresora predeterminada, sin diálogo.
+  setTimeout(() => window.print(), 50);
 }
 
 function renderControlsHint() {
@@ -197,6 +282,9 @@ function render() {
     case 'checkout':
       root.innerHTML = renderCheckout(now);
       break;
+    case 'done':
+      root.innerHTML = renderDone();
+      break;
     default:
       root.innerHTML = renderSelect(now);
   }
@@ -204,10 +292,16 @@ function render() {
 }
 
 function update(next) {
-  if (next !== state) {
+  if (next === state) return;
+  if (next.screen === 'done' && next.order && !next.order.number) {
+    next = assignOrderNumber(next, takeOrderNumber());
     state = next;
     render();
+    printOrder(next.order);
+    return;
   }
+  state = next;
+  render();
 }
 
 attachInputs((input) => update(handleInput(state, input, Date.now())), window);
@@ -219,7 +313,7 @@ setInterval(() => {
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
   if (next !== state) update(next);
-  else if (state.screen !== 'attract' && second !== lastSecond) render();
+  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
   lastSecond = second;
 }, 250);
 

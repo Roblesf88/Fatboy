@@ -9,7 +9,17 @@ Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los bot
 2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
 3. **Subventanas** en orden: tamaño (simple / doble / triple), acompañamiento, bebida.
 4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **OTRA**, **PAGAR** y **CANCELAR**.
-5. **Pago**: por ahora solo muestra el total (NFC / QR, número de orden y comanda vienen en la próxima etapa).
+5. **Pago**: muestra el total y **FINALIZAR PEDIDO**. Tarjeta NFC y QR aparecen como "próximamente".
+6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio.
+
+### Número de pedido por kiosco
+
+Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contador queda guardado en el navegador de esa PC.
+
+| Archivo | Acceso directo | Pedidos |
+|---|---|---|
+| `kiosco.html` | `iniciar-kiosco.bat` | A001, A002… |
+| `kiosco2.html` | `iniciar-kiosco2.bat` | B001, B002… |
 
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
@@ -29,17 +39,19 @@ Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick
 ### Forma fácil (sin instalar nada)
 
 1. En GitHub: botón verde **Code** → **Download ZIP**, y descomprimirlo.
-2. Doble clic en **`iniciar-kiosco.bat`**: abre el kiosco en Chrome a pantalla completa (para salir: **Alt+F4**).
+2. Doble clic en **`iniciar-kiosco.bat`** (o `iniciar-kiosco2.bat` en la segunda PC): abre el kiosco en Chrome a pantalla completa (para salir: **Alt+F4**).
    O doble clic en **`kiosco.html`** para verlo en una ventana normal.
 
-`kiosco.html` es el kiosco entero en un solo archivo. Se regenera con `npm run build` después de cambiar el código o el menú.
+**Impresora**: la ticketera tiene que estar instalada como **impresora predeterminada** de Windows. Abierto con el `.bat`, Chrome imprime directo sin mostrar el diálogo. Abriendo el `.html` a mano, aparece el diálogo de impresión.
+
+`kiosco.html` y `kiosco2.html` son el kiosco entero en un solo archivo. Se regeneran con `npm run build` después de cambiar el código o el menú.
 
 ### Para desarrollo
 
 Requiere [Node.js](https://nodejs.org) 18 o más nuevo. No hay dependencias que instalar.
 
 ```bash
-npm start        # http://localhost:8080
+npm start        # http://localhost:8080  (kiosco B: http://localhost:8080/?kiosco=B)
 npm test         # tests de la lógica del pedido y los controles
 ```
 

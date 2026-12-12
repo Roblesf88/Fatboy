@@ -14,6 +14,10 @@ import {
   burgerPrice,
   startingPrice,
   itemPrice,
+  nextOrderCounter,
+  formatOrderNumber,
+  assignOrderNumber,
+  DONE_TIMEOUT_MS,
 } from '../src/kiosk.js';
 import { MISSING_PRICE } from '../src/menu.js';
 
@@ -195,4 +199,48 @@ test('todos los ítems del menú tienen precios válidos', () => {
     }
   }
   for (const x of [...MENU.sides, ...MENU.drinks]) assert.ok(Number.isInteger(x.price) && x.price >= 0, x.id);
+});
+
+function atCheckout() {
+  const s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  assert.equal(s.screen, 'checkout');
+  return s;
+}
+
+test('pago: "Finalizar pedido" seleccionado; NFC y QR son "próximamente"', () => {
+  let s = atCheckout();
+  assert.deepEqual(optionsFor(s).map((o) => [o.id, o.available]), [['finalizar', true], ['nfc', false], ['qr', false]]);
+  assert.equal(s.cursor, 0);
+  s = press(s, 'right', 'confirm');
+  assert.equal(s.screen, 'checkout');
+  assert.match(s.message, /próximamente/);
+});
+
+test('finalizar guarda el pedido con su total y vacía el carrito', () => {
+  let s = atCheckout();
+  const total = cartTotal(s);
+  const items = s.cart;
+  s = press(s, 'confirm');
+  assert.equal(s.screen, 'done');
+  assert.deepEqual(s.cart, []);
+  assert.deepEqual(s.order.items, items);
+  assert.equal(s.order.total, total);
+  assert.equal(s.order.number, null);
+  s = assignOrderNumber(s, 'A001');
+  assert.equal(s.order.number, 'A001');
+  // cualquier botón vuelve al inicio
+  assert.equal(press(s, 'confirm').screen, 'attract');
+  assert.equal(press(s, 'back').order, null);
+});
+
+test('la pantalla de pedido listo vuelve sola al inicio a los 15 s', () => {
+  const s = press(atCheckout(), 'confirm');
+  assert.equal(tick(s, s.lastInputAt + DONE_TIMEOUT_MS - 1).screen, 'done');
+  assert.equal(tick(s, s.lastInputAt + DONE_TIMEOUT_MS).screen, 'attract');
+});
+
+test('número de pedido: letra + 3 dígitos, de 001 a 999 y vuelve a 001', () => {
+  assert.equal(formatOrderNumber('A', nextOrderCounter(NaN)), 'A001');
+  assert.equal(formatOrderNumber('B', nextOrderCounter(41)), 'B042');
+  assert.equal(nextOrderCounter(999), 1);
 });

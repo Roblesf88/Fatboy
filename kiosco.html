@@ -348,7 +348,6 @@ html, body {
 .checkout-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; text-align: center; }
 .checkout-total { font-size: 2rem; letter-spacing: 0.3rem; }
 .checkout-total b { font-family: var(--font-display); font-weight: normal; font-size: 7rem; color: var(--yellow); text-shadow: 0.35rem 0.35rem 0 var(--pink); }
-.coming-soon { font-size: 2rem; color: var(--cyan); }
 .hint { color: #aaa; font-size: 1.3rem; }
 
 .item-photo { height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 0.8rem; }
@@ -356,11 +355,89 @@ html, body {
 .cell .item-photo { width: 7rem !important; }
 .option-art .item-photo { width: 4rem !important; }
 
+/* ---------- PAGO: opciones ---------- */
+
+.pay-options { display: flex; gap: 2rem; margin-top: 1rem; }
+.pay-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-width: 20rem;
+  padding: 1.6rem 2.4rem;
+  background: #1c1c26;
+  border: 0.3rem solid #444;
+  border-radius: 0.8rem;
+  transform: skewX(-8deg);
+}
+.pay-option > * { transform: skewX(8deg); }
+.pay-option.finalizar { min-width: 34rem; border-color: var(--green); }
+.pay-name { font-family: var(--font-display); font-size: 3rem; text-transform: uppercase; letter-spacing: 0.1rem; }
+.pay-sub { font-size: 1.1rem; color: #ccc; letter-spacing: 0.05rem; }
+.pay-soon { font-family: var(--font-display); font-size: 1.3rem; letter-spacing: 0.2rem; color: #000; background: var(--cyan); padding: 0.1rem 0.8rem; }
+.pay-option.disabled { opacity: 0.45; }
+.pay-option.active { background: var(--pink); border-color: var(--yellow); box-shadow: 0 0 1.6rem var(--pink); }
+.pay-option.finalizar.active { background: var(--green); color: #000; box-shadow: 0 0 1.8rem var(--green); }
+.pay-option.finalizar.active .pay-sub { color: #102; }
+.hint { display: flex; align-items: center; gap: 0.5rem; }
+
+/* ---------- PEDIDO LISTO ---------- */
+
+.done { align-items: center; justify-content: center; text-align: center; gap: 1rem; }
+.done-kicker { font-family: var(--font-display); font-size: 4rem; color: var(--yellow); text-shadow: 0.3rem 0.3rem 0 var(--pink); letter-spacing: 0.2rem; }
+.done-label { font-size: 1.6rem; letter-spacing: 0.6rem; color: var(--cyan); }
+.done-number {
+  font-family: var(--font-display);
+  font-size: 16rem;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 1.4rem var(--pink), 0.5rem 0.5rem 0 var(--pink), 1rem 1rem 0 var(--cyan);
+  animation: pop 0.3s ease-out;
+}
+.done-steps { font-size: 1.8rem; line-height: 1.5; color: #ddd; font-family: Arial, sans-serif; }
+.done-steps b { color: var(--yellow); }
+
+/* ---------- TICKETS IMPRESOS ---------- */
+
+#print-area { display: none; }
+
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  html, body { background: #fff !important; color: #000 !important; overflow: visible; height: auto; }
+  #app { display: none !important; }
+  #print-area { display: block; }
+  .ticket {
+    width: 72mm;
+    margin: 0 auto;
+    padding: 4mm 0 8mm;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 10pt;
+    color: #000;
+    break-after: page;
+    page-break-after: always;
+  }
+  .ticket:last-child { break-after: auto; page-break-after: auto; }
+  .t-brand { text-align: center; font-family: var(--font-display); font-size: 18pt; letter-spacing: 1pt; }
+  .t-sub { text-align: center; font-size: 8pt; font-style: italic; }
+  .t-label { margin-top: 3mm; text-align: center; font-size: 9pt; letter-spacing: 3pt; }
+  .t-number { text-align: center; font-family: var(--font-display); font-size: 40pt; line-height: 1; }
+  .t-meta { text-align: center; font-size: 8pt; margin-bottom: 2mm; }
+  .t-items { width: 100%; border-collapse: collapse; border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
+  .t-items td { padding: 1mm 0; vertical-align: top; }
+  .t-items .r { text-align: right; white-space: nowrap; padding-left: 2mm; }
+  .t-total { display: flex; justify-content: space-between; margin-top: 2mm; font-size: 14pt; font-weight: bold; }
+  .t-pay { margin-top: 3mm; text-align: center; font-weight: bold; letter-spacing: 2pt; }
+  .t-stamp { margin: 3mm auto 0; width: 60mm; height: 18mm; border: 1.5px dashed #000; display: flex; align-items: flex-end; justify-content: center; font-size: 7pt; letter-spacing: 2pt; padding-bottom: 1mm; }
+  .t-foot { text-align: center; margin-top: 2mm; font-size: 8pt; }
+}
+
 </style>
   </head>
   <body>
     <main id="app" aria-live="polite"></main>
     <script>
+window.FATBOY_KIOSK_LETTER = "A";
 (() => {
 'use strict';
 // ---- src/menu.js ----
@@ -518,13 +595,22 @@ const MENU = {
 // con `node --test`.
 //
 // Pantallas:
-//   attract -> select -> size -> side -> drink -> cart -> checkout
+//   attract -> select -> size -> side -> drink -> cart -> checkout -> done
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
 
 
 const IDLE_TIMEOUT_MS = 30_000;
+// En la pantalla "pedido listo" se vuelve al inicio antes.
+const DONE_TIMEOUT_MS = 15_000;
+// Medios de pago de la pantalla final. Los deshabilitados se muestran como
+// "próximamente" y no se pueden elegir.
+const CHECKOUT_OPTIONS = [
+  { id: 'finalizar', name: 'Finalizar pedido', available: true },
+  { id: 'nfc', name: 'Tarjeta NFC', available: false },
+  { id: 'qr', name: 'QR', available: false },
+];
 const SELECT_COLUMNS = 3;
 const CART_ACTIONS = ['otra', 'pagar', 'cancelar'];
 
@@ -537,6 +623,7 @@ function createState(menu, now = 0) {
     cart: [],
     lastInputAt: now,
     message: null,
+    order: null,
   };
 }
 
@@ -584,6 +671,8 @@ function optionsFor(state) {
         id,
         available: id !== 'pagar' || state.cart.length > 0,
       }));
+    case 'checkout':
+      return CHECKOUT_OPTIONS;
     default:
       return [];
   }
@@ -704,6 +793,18 @@ function confirm(state) {
       if (choice.id === 'cancelar') return go(state, 'attract', { cart: [], draft: null });
       return state;
 
+    case 'checkout':
+      if (!choice || choice.available === false) return { ...state, message: `${choice?.name ?? 'Ese medio de pago'}: próximamente` };
+      if (choice.id === 'finalizar') {
+        // El número lo asigna quien imprime (app.js) con `assignOrderNumber`.
+        const order = { number: null, items: state.cart, total: cartTotal(state), createdAt: state.lastInputAt };
+        return go(state, 'done', { order, cart: [], draft: null });
+      }
+      return state;
+
+    case 'done':
+      return go(state, 'attract', { order: null });
+
     default:
       return state;
   }
@@ -729,6 +830,8 @@ function back(state) {
       return go(state, 'select', { draft: null });
     case 'checkout':
       return go(state, 'cart', { cursor: 1 });
+    case 'done':
+      return go(state, 'attract', { order: null });
     default:
       return state;
   }
@@ -761,14 +864,36 @@ function handleInput(state, input, now) {
  */
 function tick(state, now) {
   if (state.screen === 'attract') return state;
-  if (now - state.lastInputAt >= IDLE_TIMEOUT_MS) {
-    return go(state, 'attract', { cart: [], draft: null });
+  const limit = state.screen === 'done' ? DONE_TIMEOUT_MS : IDLE_TIMEOUT_MS;
+  if (now - state.lastInputAt >= limit) {
+    return go(state, 'attract', { cart: [], draft: null, order: null });
   }
   return state;
 }
 
 function secondsUntilIdle(state, now) {
   return Math.max(0, Math.ceil((IDLE_TIMEOUT_MS - (now - state.lastInputAt)) / 1000));
+}
+
+// ---------- número de pedido ----------
+
+const ORDER_DIGITS = 3;
+const ORDER_MAX = 10 ** ORDER_DIGITS - 1;
+
+/** Siguiente contador: 1, 2, … 999 y vuelve a 1. */
+function nextOrderCounter(previous) {
+  const n = Number.isInteger(previous) && previous > 0 ? previous : 0;
+  return n >= ORDER_MAX ? 1 : n + 1;
+}
+
+/** "A" + 7 -> "A007" */
+function formatOrderNumber(letter, counter) {
+  return `${letter}${String(counter).padStart(ORDER_DIGITS, '0')}`;
+}
+
+function assignOrderNumber(state, number) {
+  if (!state.order) return state;
+  return { ...state, order: { ...state.order, number } };
 }
 
 // ---- src/input.js ----
@@ -956,6 +1081,27 @@ function logoSvg(size = 320) {
 
 
 const root = document.getElementById('app');
+
+// Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B.
+// En desarrollo se puede elegir con ?kiosco=B.
+const KIOSK_LETTER = (
+  globalThis.FATBOY_KIOSK_LETTER ||
+  new URLSearchParams(location.search).get('kiosco') ||
+  'A'
+).toUpperCase();
+const COUNTER_KEY = `fatboy.pedido.${KIOSK_LETTER}`;
+
+function takeOrderNumber() {
+  let previous = 0;
+  try {
+    previous = Number.parseInt(localStorage.getItem(COUNTER_KEY), 10);
+  } catch {}
+  const counter = nextOrderCounter(previous);
+  try {
+    localStorage.setItem(COUNTER_KEY, String(counter));
+  } catch {}
+  return formatOrderNumber(KIOSK_LETTER, counter);
+}
 let state = createState(MENU, Date.now());
 
 const esc = (s) =>
@@ -1107,6 +1253,18 @@ function renderCartBar() {
 }
 
 function renderCheckout(now) {
+  const options = optionsFor(state)
+    .map((o, i) => {
+      const classes = ['pay-option', o.id];
+      if (i === state.cursor) classes.push('active');
+      if (o.available === false) classes.push('disabled');
+      return `
+        <div class="${classes.join(' ')}">
+          <span class="pay-name">${esc(o.name)}</span>
+          ${o.available === false ? '<span class="pay-soon">PRÓXIMAMENTE</span>' : '<span class="pay-sub">Imprimí tu ticket y pagá en la caja</span>'}
+        </div>`;
+    })
+    .join('');
   return `
     <section class="screen checkout">
       <header class="hud">
@@ -1116,10 +1274,59 @@ function renderCheckout(now) {
       </header>
       <div class="checkout-body">
         <div class="checkout-total">TOTAL<br><b>${formatPrice(cartTotal(state))}</b></div>
-        <p class="coming-soon">Pago con tarjeta NFC o QR: próximamente.</p>
-        <p class="hint">Botón 2 para volver al pedido</p>
+        <div class="pay-options">${options}</div>
+        <p class="hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER AL PEDIDO</p>
       </div>
+      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
     </section>`;
+}
+
+function renderDone() {
+  const { order } = state;
+  return `
+    <section class="screen done">
+      <div class="neon-frame"></div>
+      <div class="done-kicker">¡PEDIDO LISTO!</div>
+      <div class="done-label">TU NÚMERO</div>
+      <div class="done-number">${esc(order?.number ?? '')}</div>
+      <p class="done-steps">Retirá tus <b>2 tickets</b>, pagá en la <b>caja</b><br>y guardá el sellado para retirar tu pedido.</p>
+      <p class="hashtag">#POSTA</p>
+    </section>`;
+}
+
+// Ticket impreso: dos copias iguales (caja y cliente).
+function ticketHtml(order) {
+  const date = new Date(order.createdAt || Date.now());
+  const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  const lines = order.items
+    .map((item) => `<tr><td>${esc(describeItem(MENU, item))}</td><td class="r">${formatPrice(itemPrice(MENU, item))}</td></tr>`)
+    .join('');
+  return `
+    <div class="ticket">
+      <div class="t-brand">FATBOY BURGERS</div>
+      <div class="t-sub">Top Quality · American Style</div>
+      <div class="t-label">PEDIDO</div>
+      <div class="t-number">${esc(order.number)}</div>
+      <div class="t-meta">${esc(when)} · Kiosco ${esc(KIOSK_LETTER)}</div>
+      <table class="t-items">${lines}</table>
+      <div class="t-total"><span>TOTAL</span><span>${formatPrice(order.total)}</span></div>
+      <div class="t-pay">PAGAR EN CAJA</div>
+      <div class="t-stamp">SELLO PAGADO</div>
+      <div class="t-foot">#POSTA</div>
+    </div>`;
+}
+
+function printOrder(order) {
+  let area = document.getElementById('print-area');
+  if (!area) {
+    area = document.createElement('div');
+    area.id = 'print-area';
+    document.body.appendChild(area);
+  }
+  area.innerHTML = ticketHtml(order) + ticketHtml(order);
+  // Con Chrome abierto con --kiosk-printing (ver iniciar-kiosco.bat) imprime
+  // directo en la impresora predeterminada, sin diálogo.
+  setTimeout(() => window.print(), 50);
 }
 
 function renderControlsHint() {
@@ -1135,6 +1342,9 @@ function render() {
     case 'checkout':
       root.innerHTML = renderCheckout(now);
       break;
+    case 'done':
+      root.innerHTML = renderDone();
+      break;
     default:
       root.innerHTML = renderSelect(now);
   }
@@ -1142,10 +1352,16 @@ function render() {
 }
 
 function update(next) {
-  if (next !== state) {
+  if (next === state) return;
+  if (next.screen === 'done' && next.order && !next.order.number) {
+    next = assignOrderNumber(next, takeOrderNumber());
     state = next;
     render();
+    printOrder(next.order);
+    return;
   }
+  state = next;
+  render();
 }
 
 attachInputs((input) => update(handleInput(state, input, Date.now())), window);
@@ -1157,7 +1373,7 @@ setInterval(() => {
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
   if (next !== state) update(next);
-  else if (state.screen !== 'attract' && second !== lastSecond) render();
+  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
   lastSecond = second;
 }, 250);
 

@@ -2,7 +2,7 @@
 // con `node --test`.
 //
 // Pantallas:
-//   attract -> select -> size -> side -> drink -> cart -> checkout
+//   attract -> select -> size -> side -> drink -> cart -> checkout -> done
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
@@ -10,6 +10,15 @@
 import { SIZES } from './menu.js';
 
 export const IDLE_TIMEOUT_MS = 30_000;
+// En la pantalla "pedido listo" se vuelve al inicio antes.
+export const DONE_TIMEOUT_MS = 15_000;
+// Medios de pago de la pantalla final. Los deshabilitados se muestran como
+// "próximamente" y no se pueden elegir.
+export const CHECKOUT_OPTIONS = [
+  { id: 'finalizar', name: 'Finalizar pedido', available: true },
+  { id: 'nfc', name: 'Tarjeta NFC', available: false },
+  { id: 'qr', name: 'QR', available: false },
+];
 export const SELECT_COLUMNS = 3;
 export const CART_ACTIONS = ['otra', 'pagar', 'cancelar'];
 
@@ -22,6 +31,7 @@ export function createState(menu, now = 0) {
     cart: [],
     lastInputAt: now,
     message: null,
+    order: null,
   };
 }
 
@@ -69,6 +79,8 @@ export function optionsFor(state) {
         id,
         available: id !== 'pagar' || state.cart.length > 0,
       }));
+    case 'checkout':
+      return CHECKOUT_OPTIONS;
     default:
       return [];
   }
@@ -189,6 +201,18 @@ function confirm(state) {
       if (choice.id === 'cancelar') return go(state, 'attract', { cart: [], draft: null });
       return state;
 
+    case 'checkout':
+      if (!choice || choice.available === false) return { ...state, message: `${choice?.name ?? 'Ese medio de pago'}: próximamente` };
+      if (choice.id === 'finalizar') {
+        // El número lo asigna quien imprime (app.js) con `assignOrderNumber`.
+        const order = { number: null, items: state.cart, total: cartTotal(state), createdAt: state.lastInputAt };
+        return go(state, 'done', { order, cart: [], draft: null });
+      }
+      return state;
+
+    case 'done':
+      return go(state, 'attract', { order: null });
+
     default:
       return state;
   }
@@ -214,6 +238,8 @@ function back(state) {
       return go(state, 'select', { draft: null });
     case 'checkout':
       return go(state, 'cart', { cursor: 1 });
+    case 'done':
+      return go(state, 'attract', { order: null });
     default:
       return state;
   }
@@ -246,12 +272,34 @@ export function handleInput(state, input, now) {
  */
 export function tick(state, now) {
   if (state.screen === 'attract') return state;
-  if (now - state.lastInputAt >= IDLE_TIMEOUT_MS) {
-    return go(state, 'attract', { cart: [], draft: null });
+  const limit = state.screen === 'done' ? DONE_TIMEOUT_MS : IDLE_TIMEOUT_MS;
+  if (now - state.lastInputAt >= limit) {
+    return go(state, 'attract', { cart: [], draft: null, order: null });
   }
   return state;
 }
 
 export function secondsUntilIdle(state, now) {
   return Math.max(0, Math.ceil((IDLE_TIMEOUT_MS - (now - state.lastInputAt)) / 1000));
+}
+
+// ---------- número de pedido ----------
+
+export const ORDER_DIGITS = 3;
+const ORDER_MAX = 10 ** ORDER_DIGITS - 1;
+
+/** Siguiente contador: 1, 2, … 999 y vuelve a 1. */
+export function nextOrderCounter(previous) {
+  const n = Number.isInteger(previous) && previous > 0 ? previous : 0;
+  return n >= ORDER_MAX ? 1 : n + 1;
+}
+
+/** "A" + 7 -> "A007" */
+export function formatOrderNumber(letter, counter) {
+  return `${letter}${String(counter).padStart(ORDER_DIGITS, '0')}`;
+}
+
+export function assignOrderNumber(state, number) {
+  if (!state.order) return state;
+  return { ...state, order: { ...state.order, number } };
 }

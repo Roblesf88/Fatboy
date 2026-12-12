@@ -340,10 +340,86 @@ html, body {
 .checkout-body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.4rem; text-align: center; }
 .checkout-total { font-size: 2rem; letter-spacing: 0.3rem; }
 .checkout-total b { font-family: var(--font-display); font-weight: normal; font-size: 7rem; color: var(--yellow); text-shadow: 0.35rem 0.35rem 0 var(--pink); }
-.coming-soon { font-size: 2rem; color: var(--cyan); }
 .hint { color: #aaa; font-size: 1.3rem; }
 
 .item-photo { height: auto; aspect-ratio: 1; object-fit: cover; border-radius: 0.8rem; }
 .fighter-art .item-photo { width: 18rem !important; box-shadow: 0 0 1.6rem var(--c); }
 .cell .item-photo { width: 7rem !important; }
 .option-art .item-photo { width: 4rem !important; }
+
+/* ---------- PAGO: opciones ---------- */
+
+.pay-options { display: flex; gap: 2rem; margin-top: 1rem; }
+.pay-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  min-width: 20rem;
+  padding: 1.6rem 2.4rem;
+  background: #1c1c26;
+  border: 0.3rem solid #444;
+  border-radius: 0.8rem;
+  transform: skewX(-8deg);
+}
+.pay-option > * { transform: skewX(8deg); }
+.pay-option.finalizar { min-width: 34rem; border-color: var(--green); }
+.pay-name { font-family: var(--font-display); font-size: 3rem; text-transform: uppercase; letter-spacing: 0.1rem; }
+.pay-sub { font-size: 1.1rem; color: #ccc; letter-spacing: 0.05rem; }
+.pay-soon { font-family: var(--font-display); font-size: 1.3rem; letter-spacing: 0.2rem; color: #000; background: var(--cyan); padding: 0.1rem 0.8rem; }
+.pay-option.disabled { opacity: 0.45; }
+.pay-option.active { background: var(--pink); border-color: var(--yellow); box-shadow: 0 0 1.6rem var(--pink); }
+.pay-option.finalizar.active { background: var(--green); color: #000; box-shadow: 0 0 1.8rem var(--green); }
+.pay-option.finalizar.active .pay-sub { color: #102; }
+.hint { display: flex; align-items: center; gap: 0.5rem; }
+
+/* ---------- PEDIDO LISTO ---------- */
+
+.done { align-items: center; justify-content: center; text-align: center; gap: 1rem; }
+.done-kicker { font-family: var(--font-display); font-size: 4rem; color: var(--yellow); text-shadow: 0.3rem 0.3rem 0 var(--pink); letter-spacing: 0.2rem; }
+.done-label { font-size: 1.6rem; letter-spacing: 0.6rem; color: var(--cyan); }
+.done-number {
+  font-family: var(--font-display);
+  font-size: 16rem;
+  line-height: 1;
+  color: #fff;
+  text-shadow: 0 0 1.4rem var(--pink), 0.5rem 0.5rem 0 var(--pink), 1rem 1rem 0 var(--cyan);
+  animation: pop 0.3s ease-out;
+}
+.done-steps { font-size: 1.8rem; line-height: 1.5; color: #ddd; font-family: Arial, sans-serif; }
+.done-steps b { color: var(--yellow); }
+
+/* ---------- TICKETS IMPRESOS ---------- */
+
+#print-area { display: none; }
+
+@media print {
+  @page { size: 80mm auto; margin: 0; }
+  html, body { background: #fff !important; color: #000 !important; overflow: visible; height: auto; }
+  #app { display: none !important; }
+  #print-area { display: block; }
+  .ticket {
+    width: 72mm;
+    margin: 0 auto;
+    padding: 4mm 0 8mm;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 10pt;
+    color: #000;
+    break-after: page;
+    page-break-after: always;
+  }
+  .ticket:last-child { break-after: auto; page-break-after: auto; }
+  .t-brand { text-align: center; font-family: var(--font-display); font-size: 18pt; letter-spacing: 1pt; }
+  .t-sub { text-align: center; font-size: 8pt; font-style: italic; }
+  .t-label { margin-top: 3mm; text-align: center; font-size: 9pt; letter-spacing: 3pt; }
+  .t-number { text-align: center; font-family: var(--font-display); font-size: 40pt; line-height: 1; }
+  .t-meta { text-align: center; font-size: 8pt; margin-bottom: 2mm; }
+  .t-items { width: 100%; border-collapse: collapse; border-top: 1px dashed #000; border-bottom: 1px dashed #000; }
+  .t-items td { padding: 1mm 0; vertical-align: top; }
+  .t-items .r { text-align: right; white-space: nowrap; padding-left: 2mm; }
+  .t-total { display: flex; justify-content: space-between; margin-top: 2mm; font-size: 14pt; font-weight: bold; }
+  .t-pay { margin-top: 3mm; text-align: center; font-weight: bold; letter-spacing: 2pt; }
+  .t-stamp { margin: 3mm auto 0; width: 60mm; height: 18mm; border: 1.5px dashed #000; display: flex; align-items: flex-end; justify-content: center; font-size: 7pt; letter-spacing: 2pt; padding-bottom: 1mm; }
+  .t-foot { text-align: center; margin-top: 2mm; font-size: 8pt; }
+}
