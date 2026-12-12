@@ -193,7 +193,7 @@ img.logo { height: auto; border-radius: 50%; }
 .music-vol { font-family: var(--font-display); font-size: 1.1rem; color: var(--yellow); min-width: 70px; }
 
 /* encabezado: logo de Organización Robles */
-.org-logo { height: 70px; width: auto; border-radius: 10px; display: block; }
+.org-logo { height: 84px; width: auto; display: block; }
 
 /* ---------- ventas ---------- */
 .sales-tab { margin-left: auto; }
