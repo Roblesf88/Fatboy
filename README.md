@@ -44,7 +44,7 @@ Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick
 
 **Impresora**: la ticketera tiene que estar instalada como **impresora predeterminada** de Windows. Abierto con el `.bat`, Chrome imprime directo sin mostrar el diálogo. Abriendo el `.html` a mano, aparece el diálogo de impresión.
 
-`kiosco.html` y `kiosco2.html` son el kiosco entero en un solo archivo. Se regeneran con `npm run build` después de cambiar el código o el menú.
+`kiosco.html`, `kiosco2.html` y `dashboard.html` son archivos sueltos que abren con doble clic. Se regeneran con `npm run build` después de cambiar el código o el menú.
 
 ### Para desarrollo
 
@@ -61,9 +61,30 @@ En la PC del local, abrir Chrome en modo kiosco (pantalla completa, sin barras):
 chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 http://localhost:8080
 ```
 
+## Dashboard: precios, stock y fotos
+
+Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mouse y teclado.
+
+1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Después lo pide siempre, y se bloquea solo a los 5 minutos sin uso.
+2. **Carpeta del kiosco**: la primera vez pide elegir la carpeta donde están `kiosco.html` y `kiosco2.html`. Chrome pregunta dos veces: **Ver archivos** y **Guardar cambios**. Si ofrece **Permitir en cada visita**, elegirlo.
+   Conviene que sea una carpeta propia, por ejemplo `C:\FATBOY` o `Escritorio\FATBOY`: Chrome no deja elegir el Escritorio o Descargas sueltos.
+3. **Editar**: pestañas Burgers / Acompañamientos / Bebidas. En cada artículo:
+   - **EN VENTA / PAUSADO**: pausar cuando se agota. En el kiosco aparece **AGOTADO** / **SIN STOCK**.
+   - **Precio**. En las burgers: precio de la simple y **% de recargo** para la doble y la triple (muestra el resultado, redondeado a $100). En "Más opciones" se puede cambiar a **precio único** (como los nuggets), el color y las barras de la ficha.
+   - **Foto**: clic en la imagen y elegir un archivo. Se achica sola. "quitar foto" vuelve a la ilustración.
+   - **▲ ▼** cambia el orden en el kiosco, **✕** borra.
+   - **+ AGREGAR** al final de cada pestaña.
+   - Precio vacío = **99999** (y se marca "FALTA PRECIO").
+
+Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los dos kioscos vuelven a leer ese archivo cada 10 segundos y aplican el menú nuevo **cuando están en la pantalla de inicio** (nunca en medio de un pedido). No hace falta reiniciarlos.
+
+- **COPIAS** → "Descargar copia de seguridad" baja `menu-datos.js`; "Cargar una copia" lo restaura.
+- Al actualizar el kiosco con un ZIP nuevo, copiar `menu-datos.js` a la carpeta nueva (o descomprimir encima): ahí están los precios y fotos.
+- Si un kiosco está en otra PC, tiene que abrir `kiosco2.html` desde la misma carpeta (compartida en red), para leer el mismo `menu-datos.js`.
+
 ## Menú y precios
 
-El menú está en [`src/menu.js`](src/menu.js), con la misma forma que va a editar el dashboard de administración:
+El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
 
 - **Burgers**: precio base (simple) y % de recargo para la doble y para la triple. El precio final se redondea a $100.
 - **Nuggets, acompañamientos y bebidas**: un solo precio.
@@ -71,11 +92,15 @@ El menú está en [`src/menu.js`](src/menu.js), con la misma forma que va a edit
 
 Los precios que todavía no tenemos están en **99999**, para cargarlos desde el dashboard.
 
+`menu-datos.js` no se sube a GitHub (está en `.gitignore`): es el menú del local.
+
 ## Estructura
 
 - `src/kiosk.js`: lógica pura del pedido (pantallas, cursor, carrito, reposo). Testeada.
 - `src/input.js`: mapeo de teclado y joystick.
-- `src/app.js`: dibuja cada pantalla.
+- `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
+- `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
+- `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
 - `src/burger-art.js`: ilustraciones SVG de las burgers y el logo.
 - `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
 - Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).

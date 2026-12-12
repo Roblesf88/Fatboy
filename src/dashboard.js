@@ -1,0 +1,723 @@
+// Dashboard de administración del kiosco FATBOY.
+//
+// Abre con doble clic (dashboard.html), pide un PIN y deja editar precios,
+// pausar artículos sin stock, agregar o borrar artículos y cambiar sus fotos.
+// Cada cambio se guarda solo en `menu-datos.js`, en la carpeta del kiosco, y
+// los dos kioscos lo toman en unos segundos.
+//
+// Para escribir en esa carpeta usa la "File System Access API" de Chrome: la
+// primera vez hay que elegir la carpeta y darle permiso de edición.
+
+import { MENU, MISSING_PRICE } from './menu.js';
+import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, cleanPrice, cleanPercent, slugify, DEFAULT_STATS } from './menu-store.js';
+import { burgerPrice, formatPrice } from './kiosk.js';
+import { burgerSvg, logoSvg } from './burger-art.js';
+
+const root = document.getElementById('app');
+const PIN_KEY = 'fatboy.dashboard.pin';
+const LOCK_AFTER_MS = 5 * 60_000;
+const SAVE_DELAY_MS = 700;
+const PHOTO_MAX_PX = 600;
+const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f', '#b44dff', '#2bffb4', '#ff9f2b'];
+const TABS = [
+  { id: 'burgers', name: 'Burgers', add: 'Agregar burger', newName: 'Nueva burger' },
+  { id: 'sides', name: 'Acompañamientos', add: 'Agregar acompañamiento', newName: 'Nuevo acompañamiento' },
+  { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
+];
+const canUseFolder = typeof window.showDirectoryPicker === 'function';
+
+const ui = {
+  screen: 'pin', // pin | create-pin | folder | editor
+  pinDraft: null, // primer ingreso al crear un PIN
+  pinError: '',
+  tab: 'burgers',
+  menu: normalizeMenu(MENU, MENU),
+  dir: null, // carpeta del kiosco
+  dirName: '',
+  needsPermission: false,
+  folderWarning: '',
+  saveState: 'idle', // idle | pending | saving | saved | error | download
+  saveError: '',
+  savedAt: null,
+  lastActivity: Date.now(),
+};
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------- PIN ----------
+
+async function hashPin(pin) {
+  const bytes = new TextEncoder().encode(`fatboy:${pin}`);
+  if (crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 0;
+  for (const b of bytes) h = (h * 31 + b) | 0;
+  return `x${h}`;
+}
+
+function storedPin() {
+  try {
+    return localStorage.getItem(PIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function submitPin(pin) {
+  if (!/^\d{4,8}$/.test(pin)) {
+    ui.pinError = 'El PIN tiene que ser de 4 a 8 números.';
+    return render();
+  }
+  if (ui.screen === 'create-pin') {
+    if (ui.pinDraft == null) {
+      ui.pinDraft = pin;
+      ui.pinError = '';
+      return render();
+    }
+    if (ui.pinDraft !== pin) {
+      ui.pinDraft = null;
+      ui.pinError = 'Los PIN no coinciden. Probá de nuevo.';
+      return render();
+    }
+    localStorage.setItem(PIN_KEY, await hashPin(pin));
+    ui.pinDraft = null;
+    ui.pinError = '';
+    return unlock();
+  }
+  if ((await hashPin(pin)) !== storedPin()) {
+    ui.pinError = 'PIN incorrecto.';
+    return render();
+  }
+  ui.pinError = '';
+  return unlock();
+}
+
+function lock() {
+  if (ui.saveState === 'pending') saveNow();
+  ui.screen = storedPin() ? 'pin' : 'create-pin';
+  ui.pinDraft = null;
+  ui.pinError = '';
+  render();
+}
+
+async function unlock() {
+  ui.lastActivity = Date.now();
+  if (!canUseFolder) {
+    ui.screen = 'editor';
+    return render();
+  }
+  ui.screen = 'folder';
+  render();
+  const dir = await loadDirHandle();
+  if (dir) {
+    ui.dir = dir;
+    ui.dirName = dir.name;
+    const perm = await dir.queryPermission({ mode: 'readwrite' });
+    if (perm === 'granted') return openFolder();
+    ui.needsPermission = true;
+  }
+  render();
+}
+
+// ---------- carpeta del kiosco (IndexedDB guarda cuál es) ----------
+
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fatboy-dashboard', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDo(mode, fn) {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv', mode);
+    const req = fn(tx.objectStore('kv'));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadDirHandle() {
+  try {
+    return (await idbDo('readonly', (s) => s.get('dir'))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveDirHandle(dir) {
+  try {
+    await idbDo('readwrite', (s) => s.put(dir, 'dir'));
+  } catch {}
+}
+
+async function pickFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
+  } catch {
+    return; // canceló
+  }
+  ui.dir = dir;
+  ui.dirName = dir.name;
+  await saveDirHandle(dir);
+  await openFolder();
+}
+
+async function grantPermission() {
+  try {
+    if ((await ui.dir.requestPermission({ mode: 'readwrite' })) === 'granted') return openFolder();
+  } catch {}
+  ui.folderWarning = 'Chrome no dio permiso. Probá de nuevo o elegí la carpeta otra vez.';
+  render();
+}
+
+async function fileExists(dir, name) {
+  try {
+    await dir.getFileHandle(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openFolder() {
+  await saving;
+  ui.needsPermission = false;
+  ui.folderWarning = '';
+  const dir = ui.dir;
+  const hasKiosk = (await fileExists(dir, 'kiosco.html')) || (await fileExists(dir, 'kiosco2.html'));
+  if (!hasKiosk) {
+    ui.folderWarning = `En la carpeta "${dir.name}" no está kiosco.html. Elegí la carpeta donde están kiosco.html y kiosco2.html.`;
+    ui.screen = 'folder';
+    return render();
+  }
+  try {
+    const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
+    const data = parseMenuFile(await file.text());
+    ui.menu = normalizeMenu(data, MENU);
+    ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
+    ui.saveState = 'saved';
+  } catch {
+    // Primera vez: arranca con el menú de fábrica y lo guarda.
+    ui.menu = normalizeMenu(MENU, MENU);
+    ui.screen = 'editor';
+    render();
+    return saveNow();
+  }
+  ui.screen = 'editor';
+  render();
+}
+
+// ---------- guardar ----------
+
+let saveTimer = null;
+function scheduleSave() {
+  ui.saveState = canUseFolder ? 'pending' : 'download';
+  renderStatus();
+  if (!canUseFolder) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, SAVE_DELAY_MS);
+}
+
+let saving = Promise.resolve();
+function saveNow() {
+  clearTimeout(saveTimer);
+  saving = saving.then(async () => {
+    if (!ui.dir) return;
+    ui.saveState = 'saving';
+    renderStatus();
+    try {
+      const menu = normalizeMenu(ui.menu, MENU);
+      const handle = await ui.dir.getFileHandle(MENU_FILE, { create: true });
+      // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
+      // kiosco nunca lee un archivo a medias.
+      const out = await handle.createWritable();
+      await out.write(serializeMenu(menu));
+      await out.close();
+      ui.savedAt = new Date();
+      ui.saveState = 'saved';
+    } catch (err) {
+      ui.saveState = 'error';
+      ui.saveError = err?.message ?? String(err);
+    }
+    renderStatus();
+  });
+  return saving;
+}
+
+function downloadCopy() {
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU))], { type: 'text/javascript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = MENU_FILE;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (!canUseFolder) {
+    ui.saveState = 'saved';
+    ui.savedAt = new Date();
+    renderStatus();
+  }
+}
+
+async function loadFromFile(file) {
+  const data = parseMenuFile(await file.text());
+  if (!data) return window.alert('Ese archivo no es un menu-datos.js válido.');
+  ui.menu = normalizeMenu(data, MENU);
+  renderEditor();
+  scheduleSave();
+}
+
+// ---------- fotos ----------
+
+async function photoToDataUrl(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_MAX_PX / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  // WebP conserva la transparencia (fotos recortadas) y pesa poco.
+  return canvas.toDataURL('image/webp', 0.85);
+}
+
+// ---------- edición ----------
+
+function list(cat = ui.tab) {
+  return ui.menu[cat];
+}
+
+function isNone(cat, item) {
+  return item.id === NONE_IDS[cat];
+}
+
+function newId(cat, name) {
+  const base = slugify(name) || 'item';
+  const used = new Set(list(cat).map((i) => i.id));
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function addItem() {
+  const tab = TABS.find((t) => t.id === ui.tab);
+  const cat = ui.tab;
+  const id = newId(cat, `${tab.newName}-${Date.now().toString(36)}`);
+  const item =
+    cat === 'burgers'
+      ? {
+          id,
+          name: tab.newName,
+          tagline: '',
+          color: PALETTE[list(cat).length % PALETTE.length],
+          stats: { ...DEFAULT_STATS },
+          basePrice: MISSING_PRICE,
+          upcharge: { doble: 0, triple: 0 },
+          image: null,
+          available: true,
+        }
+      : { id, name: tab.newName, price: MISSING_PRICE, image: null, available: true };
+  list(cat).push(item);
+  renderEditor();
+  scheduleSave();
+  const input = root.querySelector(`[data-idx="${list(cat).length - 1}"] input[data-field="name"]`);
+  input?.scrollIntoView({ block: 'center' });
+  input?.select();
+}
+
+function setField(item, field, value) {
+  switch (field) {
+    case 'name':
+    case 'tagline':
+      item[field] = value;
+      break;
+    case 'price':
+    case 'basePrice':
+      item[field] = cleanPrice(value);
+      break;
+    case 'doble':
+    case 'triple':
+      item.upcharge = { ...item.upcharge, [field]: cleanPercent(value) };
+      break;
+    case 'color':
+      item.color = value;
+      break;
+    default:
+      if (field.startsWith('stat-')) item.stats = { ...item.stats, [field.slice(5)]: Number(value) };
+  }
+}
+
+function setPricing(item, mode) {
+  if (mode === 'unica' && item.price == null) {
+    item.price = item.basePrice ?? MISSING_PRICE;
+    delete item.basePrice;
+    delete item.upcharge;
+  } else if (mode === 'tamanos' && item.price != null) {
+    item.basePrice = item.price;
+    item.upcharge = { doble: 0, triple: 0 };
+    delete item.price;
+  }
+}
+
+// ---------- pantallas ----------
+
+function render() {
+  root.dataset.screen = ui.screen;
+  if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
+  if (ui.screen === 'folder') return renderFolder();
+  renderEditor();
+}
+
+function renderPin() {
+  const creating = ui.screen === 'create-pin';
+  const title = creating ? (ui.pinDraft == null ? 'CREÁ UN PIN' : 'REPETÍ EL PIN') : 'INGRESÁ EL PIN';
+  const help = creating
+    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números para que los clientes no puedan entrar.'
+    : 'Dashboard de precios y stock.';
+  root.innerHTML = `
+    <section class="center-card">
+      <div class="logo">${logoSvg(180)}</div>
+      <h1>${title}</h1>
+      <p class="muted">${esc(help)}</p>
+      <form id="pin-form" autocomplete="off">
+        <input id="pin" class="pin-input" type="password" inputmode="numeric" maxlength="8" autofocus aria-label="PIN">
+        <button class="btn primary" type="submit">${creating ? 'CONTINUAR' : 'ENTRAR'}</button>
+      </form>
+      ${ui.pinError ? `<p class="error">${esc(ui.pinError)}</p>` : ''}
+    </section>`;
+  root.querySelector('#pin').focus();
+}
+
+function renderFolder() {
+  let body;
+  if (ui.needsPermission) {
+    body = `
+      <p>Chrome necesita tu permiso para guardar los cambios en la carpeta <b>${esc(ui.dirName)}</b>.</p>
+      <button class="btn primary" data-action="grant">PERMITIR ACCESO</button>
+      <p class="muted small">Si Chrome ofrece <b>"Permitir en cada visita"</b>, elegilo y no lo vuelve a preguntar.</p>
+      <button class="btn ghost" data-action="pick">ELEGIR OTRA CARPETA</button>`;
+  } else {
+    body = `
+      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los dos kioscos lo leen.</p>
+      <button class="btn primary" data-action="pick">ELEGIR CARPETA DEL KIOSCO</button>
+      <p class="muted small">Cuando Chrome pregunte, tocá <b>"Ver archivos"</b> y después <b>"Guardar cambios"</b>. Se hace una sola vez.</p>`;
+  }
+  root.innerHTML = `
+    <section class="center-card wide">
+      <div class="logo">${logoSvg(140)}</div>
+      <h1>CARPETA DEL KIOSCO</h1>
+      ${body}
+      ${ui.folderWarning ? `<p class="error">${esc(ui.folderWarning)}</p>` : ''}
+    </section>`;
+}
+
+function statusText() {
+  const time = ui.savedAt ? ui.savedAt.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  switch (ui.saveState) {
+    case 'pending':
+    case 'saving':
+      return { cls: 'busy', text: 'Guardando…' };
+    case 'saved':
+      return canUseFolder
+        ? { cls: 'ok', text: `Guardado a las ${time}. Los kioscos lo toman en unos segundos, cuando vuelven al inicio.` }
+        : { cls: 'ok', text: `Copia descargada a las ${time}. Copiá menu-datos.js a la carpeta del kiosco.` };
+    case 'error':
+      return { cls: 'bad', text: `No se pudo guardar: ${ui.saveError}` };
+    case 'download':
+      return { cls: 'warn', text: 'Hay cambios sin guardar: tocá "Descargar menú" y copiá el archivo a la carpeta del kiosco.' };
+    default:
+      return { cls: '', text: '' };
+  }
+}
+
+function renderStatus() {
+  const el = root.querySelector('#status');
+  if (!el) return;
+  const { cls, text } = statusText();
+  el.className = `status ${cls}`;
+  el.textContent = text;
+  const counts = root.querySelector('#counts');
+  if (counts) counts.innerHTML = countsHtml();
+}
+
+function countsHtml() {
+  const all = [...ui.menu.burgers, ...ui.menu.sides, ...ui.menu.drinks];
+  const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
+  const paused = all.filter((i) => i.available === false).length;
+  return `
+    <span class="count ${paused ? 'paused' : ''}">${paused} pausado${paused === 1 ? '' : 's'}</span>
+    <span class="count ${missing ? 'missing' : ''}">${missing} sin precio</span>`;
+}
+
+function thumb(item, cat) {
+  const color = item.color ?? '#3fd8ff';
+  const inner = item.image
+    ? `<img src="${esc(item.image)}" alt="">`
+    : cat === 'burgers'
+      ? burgerSvg({ color, patties: item.price != null ? 1 : 2, size: 90 })
+      : '<span class="no-photo">SIN FOTO</span>';
+  return `
+    <div class="thumb">
+      <label class="thumb-pick" title="Cambiar foto">
+        ${inner}
+        <input type="file" accept="image/*" data-field="image" hidden>
+        <span class="thumb-label">CAMBIAR FOTO</span>
+      </label>
+      ${item.image ? '<button class="link" data-action="remove-photo">quitar foto</button>' : ''}
+    </div>`;
+}
+
+function priceInput(field, value, label) {
+  const shown = value === MISSING_PRICE ? '' : value;
+  return `
+    <label class="field price ${value === MISSING_PRICE ? 'missing' : ''}">
+      <span>${label}</span>
+      <span class="money"><i>$</i><input type="number" min="0" step="100" inputmode="numeric" data-field="${field}" value="${esc(shown)}" placeholder="99999"></span>
+      <em>FALTA PRECIO</em>
+    </label>`;
+}
+
+function burgerPrices(b) {
+  if (b.price != null) return `<div class="prices">${priceInput('price', b.price, 'Precio único')}</div>`;
+  const pct = (size) => `
+    <label class="field pct">
+      <span>${size === 'doble' ? 'Doble' : 'Triple'}: recargo</span>
+      <span class="money"><input type="number" min="0" step="0.5" data-field="${size}" value="${esc(b.upcharge?.[size] ?? 0)}"><i>%</i></span>
+      <b class="result" data-result="${size}">= ${formatPrice(burgerPrice(b, size))}</b>
+    </label>`;
+  return `<div class="prices">${priceInput('basePrice', b.basePrice, 'Simple (precio base)')}${pct('doble')}${pct('triple')}</div>`;
+}
+
+function burgerExtras(b) {
+  const stats = Object.keys(DEFAULT_STATS)
+    .map(
+      (k) => `
+      <label class="field small-field"><span>${k.toUpperCase()}</span>
+        <select data-field="stat-${k}">${[0, 1, 2, 3, 4, 5].map((n) => `<option ${b.stats?.[k] === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      </label>`,
+    )
+    .join('');
+  return `
+    <details class="extras">
+      <summary>Más opciones</summary>
+      <div class="extras-body">
+        <div class="seg">
+          <button class="${b.price == null ? 'on' : ''}" data-action="pricing" data-mode="tamanos">Simple / doble / triple</button>
+          <button class="${b.price != null ? 'on' : ''}" data-action="pricing" data-mode="unica">Precio único</button>
+        </div>
+        <label class="field small-field"><span>COLOR</span><input type="color" data-field="color" value="${esc(b.color)}"></label>
+        ${stats}
+      </div>
+    </details>`;
+}
+
+function itemCard(item, idx, cat) {
+  const items = list(cat);
+  if (isNone(cat, item)) {
+    return `<li class="card none-card">"${esc(item.name)}" siempre aparece primero y vale $0.</li>`;
+  }
+  const burger = cat === 'burgers';
+  const firstMovable = items.findIndex((i) => !isNone(cat, i));
+  return `
+    <li class="card ${item.available === false ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
+      ${thumb(item, cat)}
+      <div class="card-main">
+        <div class="row">
+          <label class="field grow"><span>Nombre</span><input type="text" maxlength="60" data-field="name" value="${esc(item.name)}"></label>
+          <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
+            ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
+          </button>
+        </div>
+        ${burger ? `<label class="field"><span>Descripción</span><input type="text" maxlength="100" data-field="tagline" value="${esc(item.tagline)}"></label>` : ''}
+        ${burger ? burgerPrices(item) : `<div class="prices">${priceInput('price', item.price, 'Precio')}</div>`}
+        ${burger ? burgerExtras(item) : ''}
+      </div>
+      <div class="card-side">
+        <button class="icon" data-action="up" title="Subir" ${idx <= firstMovable ? 'disabled' : ''}>▲</button>
+        <button class="icon" data-action="down" title="Bajar" ${idx === items.length - 1 ? 'disabled' : ''}>▼</button>
+        <button class="icon danger" data-action="delete" title="Borrar">✕</button>
+      </div>
+    </li>`;
+}
+
+function renderEditor() {
+  root.dataset.screen = 'editor';
+  const tab = TABS.find((t) => t.id === ui.tab);
+  const items = list();
+  const tabs = TABS.map(
+    (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
+  ).join('');
+  const folder = canUseFolder
+    ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
+    : `<span class="warn-text small">Este navegador no puede guardar solo en la carpeta: usá Chrome. Mientras tanto, descargá el menú y copialo a mano.</span>`;
+  root.innerHTML = `
+    <header class="top">
+      <div class="brand">${logoSvg(70)}<div><h1>DASHBOARD</h1><span class="muted small">Precios, stock y fotos del kiosco</span></div></div>
+      <div id="counts" class="counts">${countsHtml()}</div>
+      <div class="top-actions">
+        ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
+        <button class="btn ghost" data-action="menu-tools">COPIAS</button>
+        <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
+        <button class="btn ghost" data-action="lock">SALIR</button>
+      </div>
+    </header>
+    <div class="tools" hidden>
+      <button class="btn ghost" data-action="download">Descargar copia de seguridad</button>
+      <label class="btn ghost">Cargar una copia<input type="file" accept=".js,text/javascript" data-action="restore" hidden></label>
+    </div>
+    <nav class="tabs">${tabs}</nav>
+    <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
+    <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
+    <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
+    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`;
+  renderStatus();
+}
+
+// ---------- eventos ----------
+
+function cardItem(el) {
+  const card = el.closest('[data-idx]');
+  if (!card) return null;
+  const idx = Number(card.dataset.idx);
+  return { idx, item: list()[idx], card };
+}
+
+root.addEventListener('submit', (e) => {
+  if (e.target.id !== 'pin-form') return;
+  e.preventDefault();
+  submitPin(root.querySelector('#pin').value.trim());
+});
+
+root.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.tagName === 'INPUT') return;
+  const action = btn.dataset.action;
+  const target = cardItem(btn);
+  switch (action) {
+    case 'pick':
+      return pickFolder();
+    case 'grant':
+      return grantPermission();
+    case 'lock':
+      return lock();
+    case 'change-pin':
+      if (ui.saveState === 'pending') saveNow();
+      ui.screen = 'create-pin';
+      ui.pinDraft = null;
+      return render();
+    case 'download':
+      return downloadCopy();
+    case 'menu-tools': {
+      const tools = root.querySelector('.tools');
+      tools.hidden = !tools.hidden;
+      return;
+    }
+    case 'tab':
+      ui.tab = btn.dataset.tab;
+      return renderEditor();
+    case 'add':
+      return addItem();
+  }
+  if (!target) return;
+  const { idx, item } = target;
+  const items = list();
+  switch (action) {
+    case 'toggle':
+      item.available = item.available === false;
+      break;
+    case 'remove-photo':
+      e.preventDefault();
+      item.image = null;
+      break;
+    case 'up':
+    case 'down': {
+      const to = action === 'up' ? idx - 1 : idx + 1;
+      if (to < 0 || to >= items.length || isNone(ui.tab, items[to])) return;
+      [items[idx], items[to]] = [items[to], items[idx]];
+      break;
+    }
+    case 'delete':
+      if (!window.confirm(`¿Borrar "${item.name}" del menú? Si solo falta stock, mejor usá PAUSAR.`)) return;
+      items.splice(idx, 1);
+      break;
+    case 'pricing':
+      setPricing(item, btn.dataset.mode);
+      break;
+    default:
+      return;
+  }
+  const open = target.card.querySelector('details')?.open;
+  renderEditor();
+  if (open) root.querySelector(`[data-idx="${idx}"] details`)?.setAttribute('open', '');
+  scheduleSave();
+});
+
+root.addEventListener('input', (e) => {
+  const field = e.target.dataset.field;
+  if (!field || field === 'image') return;
+  const target = cardItem(e.target);
+  if (!target) return;
+  setField(target.item, field, e.target.value);
+  // Actualiza solo lo calculado, sin redibujar (así no se pierde el cursor).
+  for (const size of ['doble', 'triple']) {
+    const out = target.card.querySelector(`[data-result="${size}"]`);
+    if (out) out.textContent = `= ${formatPrice(burgerPrice(target.item, size))}`;
+  }
+  if (field === 'color') target.card.style.setProperty('--c', e.target.value);
+  scheduleSave();
+});
+
+root.addEventListener('focusout', (e) => {
+  // Al salir de un campo, muestra cómo quedó guardado (vacío = falta precio).
+  const field = e.target.dataset?.field;
+  const target = field && cardItem(e.target);
+  if (!target) return;
+  const { item } = target;
+  if (field === 'name' && !item.name.trim()) item.name = 'Sin nombre';
+  if (field === 'name' || field === 'tagline') e.target.value = item[field].trim();
+  if (field === 'price' || field === 'basePrice') {
+    e.target.value = item[field] === MISSING_PRICE ? '' : item[field];
+    e.target.closest('.field').classList.toggle('missing', item[field] === MISSING_PRICE);
+  }
+  if (field === 'doble' || field === 'triple') e.target.value = item.upcharge[field];
+});
+
+root.addEventListener('change', async (e) => {
+  if (e.target.dataset.action === 'restore' && e.target.files[0]) return loadFromFile(e.target.files[0]);
+  if (e.target.dataset.field !== 'image' || !e.target.files[0]) return;
+  const target = cardItem(e.target);
+  if (!target) return;
+  try {
+    target.item.image = await photoToDataUrl(e.target.files[0]);
+  } catch {
+    return window.alert('No se pudo abrir esa imagen. Probá con un JPG o PNG.');
+  }
+  renderEditor();
+  scheduleSave();
+});
+
+// Se bloquea solo tras 5 minutos sin uso.
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(type, () => (ui.lastActivity = Date.now()), true);
+}
+setInterval(() => {
+  if (ui.screen !== 'pin' && ui.screen !== 'create-pin' && Date.now() - ui.lastActivity > LOCK_AFTER_MS) {
+    lock();
+  }
+}, 5000);
+
+window.addEventListener('beforeunload', (e) => {
+  if (ui.saveState === 'pending' || ui.saveState === 'download') e.preventDefault();
+});
+
+ui.screen = storedPin() ? 'pin' : 'create-pin';
+render();
+
+// Para pruebas.
+window.__dashboard = { ui, saveNow };

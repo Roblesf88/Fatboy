@@ -18,6 +18,7 @@ import {
   assignOrderNumber,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
+import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint } from './menu-store.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
 const root = document.getElementById('app');
@@ -42,7 +43,21 @@ function takeOrderNumber() {
   } catch {}
   return formatOrderNumber(KIOSK_LETTER, counter);
 }
-let state = createState(MENU, Date.now());
+// Menú: el que guardó el dashboard en menu-datos.js (si existe) o el de
+// src/menu.js.
+function savedMenu() {
+  const data = globalThis[MENU_GLOBAL];
+  if (!data || typeof data !== 'object') return null;
+  try {
+    return normalizeMenu(data, MENU);
+  } catch {
+    return null;
+  }
+}
+
+let state = createState(savedMenu() ?? MENU, Date.now());
+let pendingMenu = null;
+
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -93,7 +108,7 @@ function renderAttract() {
 }
 
 function renderSelect(now) {
-  const burgers = MENU.burgers;
+  const burgers = state.menu.burgers;
   const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
   const active = burgers[Math.max(0, activeIndex)];
   const cells = burgers
@@ -137,7 +152,7 @@ function renderSelect(now) {
 
 function renderStep() {
   const options = optionsFor(state);
-  const burger = MENU.burgers.find((b) => b.id === state.draft.burgerId);
+  const burger = state.menu.burgers.find((b) => b.id === state.draft.burgerId);
   const size = SIZES.find((s) => s.id === state.draft.sizeId);
   const summary = [burger.name, size && size.id !== 'unica' ? size.name : null].filter(Boolean).join(' · ');
   const items = options
@@ -171,7 +186,7 @@ function renderCartBar() {
   const isCart = state.screen === 'cart';
   if (!isCart && state.cart.length === 0) return '';
   const lines = state.cart
-    .map((item) => `<li><span>${esc(describeItem(MENU, item))}</span><b>${formatPrice(itemPrice(MENU, item))}</b></li>`)
+    .map((item) => `<li><span>${esc(describeItem(state.menu, item))}</span><b>${formatPrice(itemPrice(state.menu, item))}</b></li>`)
     .join('');
   const labels = { otra: 'OTRA', pagar: 'PAGAR', cancelar: 'CANCELAR' };
   const actions = isCart
@@ -239,7 +254,7 @@ function ticketHtml(order) {
   const date = new Date(order.createdAt || Date.now());
   const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
   const lines = order.items
-    .map((item) => `<tr><td>${esc(describeItem(MENU, item))}</td><td class="r">${formatPrice(itemPrice(MENU, item))}</td></tr>`)
+    .map((item) => `<tr><td>${esc(describeItem(state.menu, item))}</td><td class="r">${formatPrice(itemPrice(state.menu, item))}</td></tr>`)
     .join('');
   return `
     <div class="ticket">
@@ -293,6 +308,10 @@ function render() {
 
 function update(next) {
   if (next === state) return;
+  if (pendingMenu && next.screen === 'attract') {
+    next = { ...next, menu: pendingMenu, cursor: 0 };
+    pendingMenu = null;
+  }
   if (next.screen === 'done' && next.order && !next.order.number) {
     next = assignOrderNumber(next, takeOrderNumber());
     state = next;
@@ -318,6 +337,38 @@ setInterval(() => {
 }, 250);
 
 render();
+
+// Cambios del dashboard: se vuelve a leer menu-datos.js cada pocos segundos.
+// El menú nuevo se aplica en la pantalla de inicio, nunca en medio de un pedido.
+const MENU_REFRESH_MS = 10_000;
+function applyMenu(menu) {
+  if (menuFingerprint(menu) === menuFingerprint(pendingMenu ?? state.menu)) return;
+  if (state.screen === 'attract') {
+    state = { ...state, menu, cursor: 0 };
+    pendingMenu = null;
+    render();
+  } else {
+    pendingMenu = menu;
+  }
+}
+
+function reloadMenu() {
+  const previous = globalThis[MENU_GLOBAL];
+  globalThis[MENU_GLOBAL] = undefined;
+  const script = document.createElement('script');
+  script.src = `${MENU_FILE}?t=${Date.now()}`;
+  const done = () => {
+    script.remove();
+    const menu = savedMenu();
+    // Archivo ausente o a medio escribir: se sigue con el menú que había.
+    if (!menu) globalThis[MENU_GLOBAL] = previous;
+    else applyMenu(menu);
+  };
+  script.onload = done;
+  script.onerror = done;
+  document.head.appendChild(script);
+}
+setInterval(reloadMenu, MENU_REFRESH_MS);
 
 // Para pruebas manuales desde la consola.
 window.__kiosk = { getState: () => state };

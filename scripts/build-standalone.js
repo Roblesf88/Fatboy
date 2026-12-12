@@ -2,6 +2,7 @@
 // (estilos, código y tipografía adentro) que se abre con doble clic, sin
 // instalar nada. Cada archivo numera sus pedidos con su letra:
 // kiosco.html -> A001, A002…   kiosco2.html -> B001, B002…
+// También genera `dashboard.html` (precios, stock y fotos) de la misma forma.
 //
 //   node scripts/build-standalone.js
 //
@@ -18,7 +19,9 @@ export const KIOSKS = [
 ];
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/menu.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const MODULES = ['src/menu.js', 'src/menu-store.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const DASHBOARD_MODULES = ['src/menu.js', 'src/menu-store.js', 'src/kiosk.js', 'src/burger-art.js', 'src/dashboard.js'];
+export const DASHBOARD_FILE = 'dashboard.html';
 
 function stripModuleSyntax(source) {
   return source
@@ -26,17 +29,37 @@ function stripModuleSyntax(source) {
     .replace(/^export\s+(?=(const|function|let|class|async)\b)/gm, '');
 }
 
-export function buildStandalone(letter = 'A') {
+function inline({ template, stylesheet, entry, modules, preamble }) {
   const font = readFileSync(join(ROOT, 'assets/fonts/Anton-Regular.ttf')).toString('base64');
-  const css = readFileSync(join(ROOT, 'styles.css'), 'utf8').replace(
+  const css = readFileSync(join(ROOT, stylesheet), 'utf8').replace(
     "url('assets/fonts/Anton-Regular.ttf')",
     `url(data:font/ttf;base64,${font})`,
   );
-  const js = MODULES.map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`).join('\n');
-  const html = readFileSync(join(ROOT, 'index.html'), 'utf8')
-    .replace('<link rel="stylesheet" href="styles.css" />', () => `<style>\n${css}\n</style>`)
-    .replace('<script type="module" src="src/app.js"></script>', () => `<script>\nwindow.FATBOY_KIOSK_LETTER = ${JSON.stringify(letter)};\n(() => {\n'use strict';\n${js}\n})();\n</script>`);
+  const js = modules.map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`).join('\n');
+  const html = readFileSync(join(ROOT, template), 'utf8')
+    .replace(`<link rel="stylesheet" href="${stylesheet}" />`, () => `<style>\n${css}\n</style>`)
+    .replace(`<script type="module" src="${entry}"></script>`, () => `<script>\n${preamble}(() => {\n'use strict';\n${js}\n})();\n</script>`);
   return html.replace('<html lang="es">', '<html lang="es">\n  <!-- ARCHIVO GENERADO por scripts/build-standalone.js. No editar a mano. -->');
+}
+
+export function buildStandalone(letter = 'A') {
+  return inline({
+    template: 'index.html',
+    stylesheet: 'styles.css',
+    entry: 'src/app.js',
+    modules: MODULES,
+    preamble: `window.FATBOY_KIOSK_LETTER = ${JSON.stringify(letter)};\n`,
+  });
+}
+
+export function buildDashboard() {
+  return inline({
+    template: 'dashboard.dev.html',
+    stylesheet: 'dashboard.css',
+    entry: 'src/dashboard.js',
+    modules: DASHBOARD_MODULES,
+    preamble: '',
+  });
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -44,4 +67,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     writeFileSync(join(ROOT, file), buildStandalone(letter));
     console.log(`Listo: ${file} (pedidos ${letter}001…)`);
   }
+  writeFileSync(join(ROOT, DASHBOARD_FILE), buildDashboard());
+  console.log(`Listo: ${DASHBOARD_FILE}`);
 }
