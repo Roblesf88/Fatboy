@@ -99,9 +99,11 @@ Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los
 
 Para que lo vendido en un kiosco descuente el stock del otro, cada kiosco guarda sus ventas en `ventas-A.js` / `ventas-B.js`, en la misma carpeta. Eso necesita permiso de Chrome, que se da una vez:
 
-1. Con el kiosco abierto en la pantalla de inicio, apretar **Ctrl+Shift+F** (con un teclado) y usar el mouse.
+1. Si hay stock cargado y el kiosco no está conectado, en su pantalla de inicio aparece un **aviso amarillo** "KIOSCO A SIN CONECTAR A LA CARPETA". Hacer clic en el aviso con el mouse (o apretar **Ctrl+Shift+F**).
 2. **ELEGIR CARPETA** → la carpeta del kiosco → **Ver archivos** / **Guardar cambios**.
-3. Si al reiniciar el kiosco aparece abajo a la derecha "Stock sin conectar", repetir Ctrl+Shift+F → **PERMITIR** y elegir **"Permitir en cada visita"**.
+3. Si al reiniciar el kiosco el aviso dice "FALTA DAR PERMISO A LA CARPETA", hacer clic y elegir **"Permitir en cada visita"**.
+
+En el dashboard, arriba de la lista, se ve qué kioscos están conectados. Las ventas que un kiosco hizo antes de conectarse se comparten apenas se conecta.
 
 Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas.
 

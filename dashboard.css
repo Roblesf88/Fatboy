@@ -181,3 +181,8 @@ img.logo { height: auto; border-radius: 50%; }
 .notice { margin-bottom: 12px; padding: 10px 14px; border-radius: 8px; background: rgba(63, 216, 255, 0.12); color: var(--cyan); font-weight: 700; }
 .row { align-items: flex-start; }
 .row > .field.grow { margin-top: 0; }
+.kiosks { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.kiosks:empty { display: none; }
+.kiosk { padding: 8px 12px; border-radius: 8px; font-weight: 700; font-size: 0.9rem; }
+.kiosk.ok { background: rgba(95, 211, 74, 0.12); color: var(--green); }
+.kiosk.bad { background: rgba(255, 194, 26, 0.15); color: var(--yellow); }

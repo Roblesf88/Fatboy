@@ -42,7 +42,8 @@ test('volver a cargar stock arranca la cuenta de cero', () => {
 test('ventas-X.js se escribe y se vuelve a leer', () => {
   const a = recordSale(emptySales(), menuWithStock(), order);
   const text = serializeSales('A', a);
-  assert.deepEqual(parseSalesFile(text), a);
+  assert.deepEqual(parseSalesFile(text).sold, a.sold);
+  assert.ok(parseSalesFile(text).savedAt);
   const win = {};
   new Function('window', text)(win);
   assert.deepEqual(win.FATBOY_VENTAS.A.sold, a.sold);

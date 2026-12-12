@@ -93,7 +93,8 @@ export function parseSalesFile(text) {
   if (start === -1 || end <= start) return null;
   try {
     const data = JSON.parse(text.slice(start + 2, end + 1));
-    return data && typeof data.sold === 'object' ? { sold: data.sold } : null;
+    if (!data || typeof data.sold !== 'object') return null;
+    return { sold: data.sold, savedAt: typeof data.savedAt === 'string' ? data.savedAt : null };
   } catch {
     return null;
   }

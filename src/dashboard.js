@@ -512,6 +512,23 @@ function renderStatus() {
   el.textContent = text;
   const counts = root.querySelector('#counts');
   if (counts) counts.innerHTML = countsHtml();
+  const kiosks = root.querySelector('#kiosks');
+  if (kiosks) kiosks.innerHTML = kiosksHtml();
+}
+
+// Estado de cada kiosco para el stock: si escribió su ventas-X.js, está
+// conectado a la carpeta y su stock se comparte.
+function kiosksHtml() {
+  const usesStock = ['burgers', 'sides', 'drinks'].some((cat) => ui.menu[cat].some((i) => i.stock != null));
+  if (!usesStock || !canUseFolder) return '';
+  return KIOSK_LETTERS.map((letter) => {
+    const sales = ui.sales[letter];
+    if (sales) {
+      const when = sales.savedAt ? new Date(sales.savedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '';
+      return `<span class="kiosk ok">Kiosco ${letter}: conectado${when ? ` · último dato ${esc(when)}` : ''}</span>`;
+    }
+    return `<span class="kiosk bad">Kiosco ${letter}: sin conectar. Sus ventas no descuentan stock acá. Conectalo desde el aviso amarillo de su pantalla de inicio.</span>`;
+  }).join('');
 }
 
 function countsHtml() {
@@ -654,6 +671,7 @@ function renderEditor() {
     </div>
     <nav class="tabs">${tabs}</nav>
     <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
+    <div id="kiosks" class="kiosks">${kiosksHtml()}</div>
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>

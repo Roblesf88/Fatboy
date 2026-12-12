@@ -145,7 +145,7 @@ function renderAttract() {
       <h1 class="press-start">PRESIONÁ CUALQUIER BOTÓN</h1>
       <p class="tagline">ARMÁ TU PEDIDO · PAGÁ ACÁ · RETIRÁ EN EL MOSTRADOR</p>
       <p class="hashtag">#POSTA</p>
-      ${stockInUse() && dirStatus !== 'ok' ? '<p class="setup-flag">Stock sin conectar · Ctrl+Shift+F</p>' : ''}
+      ${renderSetupBanner()}
     </section>`;
 }
 
@@ -165,6 +165,21 @@ function renderFighter(active, player) {
           <div class="stats">${statBars(active.stats)}</div>
           <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
         </div>`;
+}
+
+// Aviso bien visible (solo en la pantalla de inicio) cuando hay stock cargado
+// y este kiosco no puede compartir sus ventas. Se toca con el mouse.
+function renderSetupBanner() {
+  if (!stockInUse() || dirStatus === 'ok') return '';
+  const text =
+    dirStatus === 'prompt'
+      ? `KIOSCO ${esc(KIOSK_LETTER)}: FALTA DAR PERMISO A LA CARPETA`
+      : `KIOSCO ${esc(KIOSK_LETTER)} SIN CONECTAR A LA CARPETA`;
+  return `
+      <button class="setup-banner" data-setup="${dirStatus === 'prompt' ? 'grant' : 'open'}">
+        <b>⚠ ${text}</b>
+        <span>El stock de este kiosco no se comparte con el otro kiosco ni con el dashboard. Hacé clic acá con el mouse para conectarlo.</span>
+      </button>`;
 }
 
 function renderSelect(now) {
@@ -600,7 +615,9 @@ async function grantSalesFolder() {
     dirStatus = (await salesDir.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt';
   } catch {}
   if (dirStatus === 'ok') await writeSales();
-  renderSetup();
+  if (setupOpen) renderSetup();
+  else if (dirStatus !== 'ok') toggleSetup(true);
+  else render();
 }
 
 // ---------- configuración del kiosco (Ctrl+Shift+F) ----------
@@ -668,6 +685,7 @@ window.addEventListener(
 
 document.addEventListener('click', (e) => {
   const action = e.target.closest?.('[data-setup]')?.dataset.setup;
+  if (action === 'open') toggleSetup(true);
   if (action === 'pick') pickSalesFolder();
   if (action === 'grant') grantSalesFolder();
   if (action === 'close') toggleSetup(false);
