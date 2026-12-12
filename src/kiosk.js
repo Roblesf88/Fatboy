@@ -25,8 +25,9 @@ export const CHECKOUT_OPTIONS = [
 ];
 export const SELECT_COLUMNS = 3;
 export const CART_ACTIONS = ['pagar', 'otra', 'cancelar'];
-// En el carrito el cursor arranca en "pagar".
-export const PAY_CURSOR = CART_ACTIONS.indexOf('pagar');
+// En el carrito el cursor arranca en "otra" (al medio): para pagar hay que
+// moverse a propósito.
+export const CART_CURSOR = CART_ACTIONS.indexOf('otra');
 
 export function createState(menu, now = 0) {
   return {
@@ -209,7 +210,7 @@ function confirm(state) {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
       const item = { ...state.draft, drinkId: choice.id };
       // Por defecto el cursor queda en "pagar".
-      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: PAY_CURSOR });
+      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: CART_CURSOR });
     }
 
     case 'cart':
@@ -242,7 +243,7 @@ function confirm(state) {
 function back(state) {
   switch (state.screen) {
     case 'select':
-      if (state.cart.length > 0) return go(state, 'cart', { draft: null, cursor: PAY_CURSOR });
+      if (state.cart.length > 0) return go(state, 'cart', { draft: null, cursor: CART_CURSOR });
       // Con el jugador 2 adentro, el 1 no puede cerrar todo: espera en la grilla.
       if (state.p2) return state;
       return go(state, 'attract', { draft: null });
@@ -261,7 +262,7 @@ function back(state) {
       // Volver desde el carrito equivale a "otra": el carrito se conserva.
       return go(state, 'select', { draft: null });
     case 'checkout':
-      return go(state, 'cart', { cursor: PAY_CURSOR });
+      return go(state, 'cart', { cursor: CART_CURSOR });
     case 'done':
       return go(state, 'attract', { order: null });
     default:

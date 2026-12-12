@@ -51,20 +51,20 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
   assert.deepEqual(s.cart, [{ burgerId: 'bacon', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' }]);
   assert.equal(cartTotal(s), 3 * MISSING_PRICE);
   assert.equal(describeItem(MENU, s.cart[0]), 'Bacon Burger Doble + Papas spicy + Cola');
-  // El cursor del carrito arranca en "pagar".
-  assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
+  // El cursor del carrito arranca en "otra": para pagar hay que moverse.
+  assert.equal(optionsFor(s)[s.cursor].id, 'otra');
 });
 
 test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(s.screen, 'cart');
-  s = press(s, 'right', 'confirm'); // otra
+  s = press(s, 'confirm'); // otra
   assert.equal(s.screen, 'select');
   assert.equal(s.cart.length, 1);
   s = press(s, 'right', 'confirm', 'confirm', 'confirm', 'confirm'); // Classic simple
   assert.equal(s.cart.length, 2);
   assert.equal(s.cart[1].burgerId, 'classic');
-  s = press(s, 'confirm'); // pagar
+  s = press(s, 'left', 'confirm'); // pagar
   assert.equal(s.screen, 'checkout');
   s = press(s, 'back');
   assert.equal(s.screen, 'cart');
@@ -72,7 +72,7 @@ test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout
 
 test('"cancelar" vacía el pedido y vuelve al inicio', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'right', 'right', 'confirm'); // cancelar
+  s = press(s, 'right', 'confirm'); // cancelar
   assert.equal(s.screen, 'attract');
   assert.deepEqual(s.cart, []);
 });
@@ -134,7 +134,7 @@ test('"volver" retrocede paso a paso', () => {
 
 test('volver desde la selección con carrito lleno va al carrito', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'right', 'confirm', 'back');
+  s = press(s, 'confirm', 'back');
   assert.equal(s.screen, 'cart');
   assert.equal(s.cart.length, 1);
 });
@@ -203,7 +203,7 @@ test('todos los ítems del menú tienen precios válidos', () => {
 });
 
 function atCheckout() {
-  const s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  const s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'left', 'confirm');
   assert.equal(s.screen, 'checkout');
   return s;
 }

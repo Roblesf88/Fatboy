@@ -8,11 +8,11 @@ let t = 0;
 const p1 = (s, ...inputs) => inputs.reduce((st, i) => handleInput(st, i, (t += 100), 1), s);
 const p2 = (s, ...inputs) => inputs.reduce((st, i) => handleInput(st, i, (t += 100), 2), s);
 
-test('carrito: PAGAR a la izquierda, OTRA al medio, CANCELAR a la derecha', () => {
+test('carrito: PAGAR a la izquierda, OTRA al medio (marcada), CANCELAR a la derecha', () => {
   assert.deepEqual(CART_ACTIONS, ['pagar', 'otra', 'cancelar']);
   const s = p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(s.screen, 'cart');
-  assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
+  assert.equal(optionsFor(s)[s.cursor].id, 'otra');
 });
 
 test('el jugador 2 solo aparece con su botón de avanzar', () => {
@@ -51,6 +51,7 @@ test('no se puede pagar mientras el 2P arma su combo; al pagar, 2P sale', () => 
   let s = p2(p1(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm'), 'confirm');
   assert.equal(s.screen, 'cart');
   s = p2(s, 'confirm'); // 2P eligió burger -> tamaño
+  s = p1(s, 'left'); // 1P va a PAGAR
   assert.equal(optionsFor(s)[0].available, false);
   assert.equal(p1(s, 'confirm').screen, 'cart');
   assert.match(p1(s, 'confirm').message, /2P/);
