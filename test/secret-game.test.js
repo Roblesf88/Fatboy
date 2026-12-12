@@ -125,7 +125,13 @@ const broccoliWorld = () => {
   return [w, e];
 };
 
-test('juego: tocar el brócoli te quema (pierde una vida)', () => {
+test('juego: el brócoli saca una burger; sin burgers te quema', () => {
+  const [w0] = broccoliWorld();
+  w0.players[0].gas = 2;
+  stepWorld(w0, ctl(), 1 / 60);
+  assert.equal(w0.players[0].gas, 1);
+  assert.ok(!w0.players[0].dead && !w0.over);
+
   const [w, e] = broccoliWorld();
   stepWorld(w, ctl(), 1 / 60);
   assert.ok(w.players[0].dead);

@@ -4,7 +4,7 @@
 // impulsa más. Come burgers, se pone más gordo y tiene más pedos. Sin
 // burgers no hay pedos (solo el salto normal).
 // Cuantas más comió, más fuerte es el pedo. Cada pedo lo desinfla un poco.
-// Si se cae por abajo de la pantalla o lo toca el brócoli, pierde una vida.
+// Si se cae, o lo toca el brócoli sin burgers en la panza, pierde una vida.
 //
 // Todo es original: dibujos hechos con código, sonidos sintetizados en el
 // momento y música en music.js (pista "trepada").
@@ -14,7 +14,8 @@
 //   Botón 1       en el aire: ¡pedo-salto! (hasta 2 por salto)
 //   Botón 2       pausa / salir
 //   2P (W A S D, F, G o el segundo joystick): se suma con su botón 1.
-//   3 vidas = 3 intentos. Se pierde una si te toca el brócoli o te caés
+//   3 vidas = 3 intentos. El brócoli te saca una burger; si te toca sin
+//   burgers (o te caés), se pierde una vida
 //   (con 2P, cuando se quemaron los dos). Al brócoli se lo aplasta
 //   cayéndole encima. Sin vidas, vuelve solo al inicio del kiosco.
 //   1P camisa roja, 2P camisa azul.
@@ -280,7 +281,15 @@ function stepPlayer(world, p, { held, pressed }, dt) {
       world.events.push('stomp');
       popup(world, e.x + 5, e.plat.y - 20, '¡CHAU BRÓCOLI!', '#5fd34a');
     } else if (p.hurt <= 0) {
-      knockOut(world, p, '¡PUAJ, BRÓCOLI!');
+      if (p.gas > 0) {
+        // Le saca una burger de la panza y lo empuja; titila un rato.
+        p.gas -= 1;
+        p.hurt = 1.5;
+        p.vy = -170;
+        p.vx = (p.x < e.x + 5 ? -1 : 1) * 160;
+        world.events.push('hurt');
+        popup(world, p.x, p.y - h - 10, '¡PUAJ! −1 BURGER', '#5fd34a');
+      } else knockOut(world, p, '¡PUAJ, BRÓCOLI!');
     }
   }
   world.enemies = world.enemies.filter((e) => !e.dead);
@@ -929,7 +938,7 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
         ['▲ SALTÁ · EN EL AIRE, BOTÓN 1 = ¡PEDO-SALTO!', 122, 8, '#fff'],
         ['CADA BURGER ES UN PEDO: MÁS BURGERS, MÁS FUERTE', 136, 8, '#fff'],
         ['SIN BURGERS... ¡NO HAY PEDOS!', 150, 9, C.cyan],
-        ['SI TE TOCA EL BRÓCOLI O TE CAÉS, PERDÉS UNA VIDA', 162, 7, C.green],
+        ['EL BRÓCOLI TE SACA UNA BURGER; SIN BURGERS, PERDÉS', 162, 7, C.green],
         ['¡AL BRÓCOLI SALTALE ENCIMA!', 172, 8, C.green],
         ['2 JUGADORES: EL 2P APRETÁ SU BOTÓN', 186, 8, '#6b9bff'],
         [blink ? 'BOTÓN 1 PARA EMPEZAR' : '', 202, 13, C.yellow, C.pink],
