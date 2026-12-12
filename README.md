@@ -26,6 +26,16 @@ Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick
 
 ## Correrlo
 
+### Forma fácil (sin instalar nada)
+
+1. En GitHub: botón verde **Code** → **Download ZIP**, y descomprimirlo.
+2. Doble clic en **`iniciar-kiosco.bat`**: abre el kiosco en Chrome a pantalla completa (para salir: **Alt+F4**).
+   O doble clic en **`kiosco.html`** para verlo en una ventana normal.
+
+`kiosco.html` es el kiosco entero en un solo archivo. Se regenera con `npm run build` después de cambiar el código o el menú.
+
+### Para desarrollo
+
 Requiere [Node.js](https://nodejs.org) 18 o más nuevo. No hay dependencias que instalar.
 
 ```bash
