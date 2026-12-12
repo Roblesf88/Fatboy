@@ -1,6 +1,8 @@
 // Punto de entrada del navegador: conecta estado, controles y pantalla.
 
 import { createSoundPlayer, soundFor } from './sound.js';
+import { createMusicPlayer, trackFor } from './music.js';
+import { makeOrderRecord, monthKey, ordersFile, serializeOrders, parseOrdersFile } from './sales.js';
 import { MENU, SIZES } from './menu.js';
 import {
   createState,
@@ -17,8 +19,12 @@ import {
   nextOrderCounter,
   formatOrderNumber,
   assignOrderNumber,
+  asP2,
+  EXTRAS_DONE,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
+import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
+import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
 const root = document.getElementById('app');
@@ -43,7 +49,68 @@ function takeOrderNumber() {
   } catch {}
   return formatOrderNumber(KIOSK_LETTER, counter);
 }
-let state = createState(MENU, Date.now());
+// Numeración: el dashboard puede pedir reiniciarla (menu-datos.js trae la
+// fecha del pedido en `orderReset`). Cada kiosco lo aplica una sola vez.
+const RESET_KEY = `fatboy.reinicio.${KIOSK_LETTER}`;
+function applyOrderReset(data) {
+  const { orderReset } = readSettings(data);
+  if (!orderReset) return;
+  try {
+    if (localStorage.getItem(RESET_KEY) === orderReset) return;
+    localStorage.setItem(COUNTER_KEY, '0');
+    localStorage.setItem(RESET_KEY, orderReset);
+  } catch {}
+}
+
+// Menú: el que guardó el dashboard en menu-datos.js (si existe) o el de
+// src/menu.js.
+let musicSettings = readSettings(null).music;
+function savedMenu() {
+  const data = globalThis[MENU_GLOBAL];
+  if (!data || typeof data !== 'object') return null;
+  try {
+    const menu = normalizeMenu(data, MENU);
+    applyOrderReset(data);
+    musicSettings = readSettings(data).music;
+    return menu;
+  } catch {
+    return null;
+  }
+}
+
+// Stock: ventas propias (guardadas en esta PC y en ventas-X.js) y las de los
+// otros kioscos (leídas de sus ventas-X.js).
+const SALES_KEY = `fatboy.ventas.${KIOSK_LETTER}`;
+function loadOwnSales() {
+  try {
+    const data = JSON.parse(localStorage.getItem(SALES_KEY));
+    if (data && typeof data.sold === 'object') return { sold: data.sold };
+  } catch {}
+  return emptySales();
+}
+let baseMenu = savedMenu() ?? MENU;
+let ownSales = loadOwnSales();
+const otherSales = {};
+
+function currentMenu() {
+  return applyStock(baseMenu, { ...otherSales, [KIOSK_LETTER]: ownSales });
+}
+
+let state = createState(currentMenu(), Date.now());
+// Hay un menú nuevo esperando a que el kiosco vuelva al inicio.
+let menuChanged = false;
+// Carpeta para ventas-X.js y panel de configuración (ver más abajo).
+let salesDir = null;
+let dirStatus = 'none'; // none | prompt | ok | error
+let setupOpen = false;
+let setupMessage = '';
+// Música de fondo (calma en el inicio, aventura mientras se compra). El
+// volumen y el apagado se manejan desde el dashboard. ?sonido=0 la silencia.
+const music =
+  new URLSearchParams(location.search).get('sonido') === '0'
+    ? { setTrack() {}, setSettings() {}, wake() {} }
+    : createMusicPlayer(window);
+music.setSettings(musicSettings);
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -51,7 +118,9 @@ const esc = (s) =>
 const STEP_TITLES = {
   size: 'ELEGÍ EL TAMAÑO',
   side: 'ELEGÍ EL ACOMPAÑAMIENTO',
+  sauce: 'ELEGÍ TU SALSA',
   drink: 'ELEGÍ LA BEBIDA',
+  extra: 'EXTRAS · HASTA 2',
 };
 
 function maxPatties(burger) {
@@ -90,21 +159,59 @@ function renderAttract() {
       <h1 class="press-start">PRESIONÁ CUALQUIER BOTÓN</h1>
       <p class="tagline">ARMÁ TU PEDIDO · PAGÁ ACÁ · RETIRÁ EN EL MOSTRADOR</p>
       <p class="hashtag">#POSTA</p>
+      ${renderSetupBanner()}
     </section>`;
 }
 
+// Burger que tiene marcada un jugador (en la grilla o la que está armando).
+function activeIndexOf(view, burgers) {
+  if (view.screen === 'select') return view.cursor;
+  return burgers.findIndex((b) => b.id === view.draft?.burgerId);
+}
+
+function renderFighter(active, player) {
+  return `
+        <div class="fighter ${player === 2 ? 'fighter-2p' : ''}" style="--c:${active.color}">
+          ${state.p2 ? `<span class="player-tag p${player}-tag">${player}P</span>` : ''}
+          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
+          <div class="fighter-name">${esc(active.name)}</div>
+          <div class="fighter-tagline">${esc(active.tagline)}</div>
+          <div class="stats">${statBars(active.stats)}</div>
+          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
+        </div>`;
+}
+
+// Aviso bien visible (solo en la pantalla de inicio) cuando hay stock cargado
+// y este kiosco no puede compartir sus ventas. Se toca con el mouse.
+function renderSetupBanner() {
+  if (dirStatus === 'ok') return '';
+  const text =
+    dirStatus === 'prompt'
+      ? `KIOSCO ${esc(KIOSK_LETTER)}: FALTA DAR PERMISO A LA CARPETA`
+      : `KIOSCO ${esc(KIOSK_LETTER)} SIN CONECTAR A LA CARPETA`;
+  return `
+      <button class="setup-banner" data-setup="${dirStatus === 'prompt' ? 'grant' : 'open'}">
+        <b>⚠ ${text}</b>
+        <span>Las ventas y el stock de este kiosco no llegan al dashboard ni al otro kiosco. Hacé clic acá con el mouse para conectarlo.</span>
+      </button>`;
+}
+
 function renderSelect(now) {
-  const burgers = MENU.burgers;
-  const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
+  const burgers = optionsFor({ ...state, screen: 'select' });
+  const p2 = state.p2 ? asP2(state) : null;
+  const activeIndex = activeIndexOf(state, burgers);
+  const active2 = p2 ? activeIndexOf(p2, burgers) : -1;
   const active = burgers[Math.max(0, activeIndex)];
   const cells = burgers
     .map((b, i) => {
       const classes = ['cell'];
       if (i === activeIndex) classes.push('active');
+      if (i === active2) classes.push('active-2p');
       if (b.available === false) classes.push('soldout');
       return `
         <div class="${classes.join(' ')}" style="--c:${b.color}">
           ${i === activeIndex ? '<span class="p1">1P</span>' : ''}
+          ${i === active2 ? '<span class="p2">2P</span>' : ''}
           ${art(b, b.color, maxPatties(b), 120)}
           <span class="cell-name">${esc(b.name)}</span>
           ${b.available === false ? '<span class="soldout-tag">AGOTADO</span>' : ''}
@@ -112,44 +219,51 @@ function renderSelect(now) {
     })
     .join('');
 
+  const toast = (view, side) =>
+    view.message ? `<div class="toast ${side ?? ''}">${esc(view.message)}</div>` : '';
+
   return `
-    <section class="screen select">
+    <section class="screen select ${p2 ? 'versus' : ''}">
       <header class="hud">
-        <div class="hud-title">ELEGÍ TU BURGER</div>
+        <div class="hud-title">${p2 ? '1P VS 2P' : 'ELEGÍ TU BURGER'}</div>
         ${renderTimer(now)}
         <div class="hud-logo">${logoSvg(84)}</div>
       </header>
-      <div class="arena">
-        <div class="fighter" style="--c:${active.color}">
-          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
-          <div class="fighter-name">${esc(active.name)}</div>
-          <div class="fighter-tagline">${esc(active.tagline)}</div>
-          <div class="stats">${statBars(active.stats)}</div>
-          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
-        </div>
+      <div class="arena ${p2 ? 'versus' : ''}">
+        ${renderFighter(active, 1)}
         <div class="grid">${cells}</div>
+        ${p2 ? renderFighter(burgers[Math.max(0, active2)], 2) : ''}
       </div>
-      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
-      ${STEP_TITLES[state.screen] ? renderStep() : ''}
+      ${toast(state, p2 ? 'left' : null)}
+      ${p2 ? toast(p2, 'right') : ''}
+      ${STEP_TITLES[state.screen] ? renderStep(state, p2 ? 'left' : null) : ''}
+      ${p2 && STEP_TITLES[p2.screen] ? renderStep(p2, 'right') : ''}
       ${renderCartBar()}
       ${renderControlsHint()}
+      ${p2 ? '' : '<div class="join-2p">2P · APRETÁ AVANZAR PARA SUMARTE</div>'}
     </section>`;
 }
 
-function renderStep() {
-  const options = optionsFor(state);
-  const burger = MENU.burgers.find((b) => b.id === state.draft.burgerId);
-  const size = SIZES.find((s) => s.id === state.draft.sizeId);
+// Subventana de tamaño / acompañamiento / bebida. Con 2P, cada jugador tiene
+// la suya centrada en su mitad (side = 'left' | 'right').
+function renderStep(view, side = null) {
+  const options = optionsFor(view);
+  const burger = view.menu.burgers.find((b) => b.id === view.draft.burgerId);
+  const size = SIZES.find((s) => s.id === view.draft.sizeId);
   const summary = [burger.name, size && size.id !== 'unica' ? size.name : null].filter(Boolean).join(' · ');
   const items = options
     .map((o, i) => {
       const classes = ['option'];
-      if (i === state.cursor) classes.push('active');
+      if (i === view.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
+      if (o.selected) classes.push('selected');
+      if (o.id === EXTRAS_DONE) classes.push('done-row');
       let visual = '';
-      if (state.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      // Extras: casillero que se marca con el botón 1.
+      if (view.screen === 'extra' && o.id !== EXTRAS_DONE) visual = `<span class="check">${o.selected ? '✔' : ''}</span>`;
+      else if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
       else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
-      const price = state.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
+      const price = view.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
         <li class="${classes.join(' ')}">
           ${visual}
@@ -158,12 +272,14 @@ function renderStep() {
         </li>`;
     })
     .join('');
+  const tag = side ? `<span class="player-tag ${side === 'right' ? 'p2-tag' : 'p1-tag'}">${side === 'right' ? '2P' : '1P'}</span>` : '';
   return `
-    <div class="step-backdrop">
+    <div class="step-backdrop ${side ? `half ${side}` : ''}">
       <div class="step" style="--c:${burger.color}">
+        ${tag}
         <div class="step-kicker">${esc(summary)}</div>
-        <h2>${STEP_TITLES[state.screen]}</h2>
-        <ul class="options ${state.screen === 'size' ? 'sizes' : ''}">${items}</ul>
+        <h2>${STEP_TITLES[view.screen]}</h2>
+        <ul class="options ${view.screen === 'size' ? 'sizes' : ''}">${items}</ul>
       </div>
     </div>`;
 }
@@ -172,7 +288,7 @@ function renderCartBar() {
   const isCart = state.screen === 'cart';
   if (!isCart && state.cart.length === 0) return '';
   const lines = state.cart
-    .map((item) => `<li><span>${esc(describeItem(MENU, item))}</span><b>${formatPrice(itemPrice(MENU, item))}</b></li>`)
+    .map((item) => `<li><span>${esc(describeItem(state.menu, item))}</span><b>${formatPrice(itemPrice(state.menu, item))}</b></li>`)
     .join('');
   const labels = { otra: 'OTRA', pagar: 'PAGAR', cancelar: 'CANCELAR' };
   const actions = isCart
@@ -184,7 +300,7 @@ function renderCartBar() {
         .join('')}</div>`
     : '';
   return `
-    <footer class="cart-bar ${isCart ? 'open' : ''}">
+    <footer class="cart-bar ${isCart ? 'open' : ''} ${state.p2 ? 'shared' : ''}">
       <div class="cart-head">
         <span>TU PEDIDO · ${state.cart.length} ${state.cart.length === 1 ? 'ÍTEM' : 'ÍTEMS'}</span>
         <span class="cart-total">TOTAL ${formatPrice(cartTotal(state))}</span>
@@ -240,7 +356,7 @@ function ticketHtml(order) {
   const date = new Date(order.createdAt || Date.now());
   const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
   const lines = order.items
-    .map((item) => `<tr><td>${esc(describeItem(MENU, item))}</td><td class="r">${formatPrice(itemPrice(MENU, item))}</td></tr>`)
+    .map((item) => `<tr><td>${esc(describeItem(state.menu, item))}</td><td class="r">${formatPrice(itemPrice(state.menu, item))}</td></tr>`)
     .join('');
   return `
     <div class="ticket">
@@ -290,12 +406,20 @@ function render() {
       root.innerHTML = renderSelect(now);
   }
   root.dataset.screen = state.screen;
+  music.setTrack(trackFor(state.screen));
 }
 
 function update(next) {
   if (next === state) return;
+  if (setupOpen) return;
+  if (menuChanged && next.screen === 'attract') {
+    next = { ...next, menu: currentMenu(), cursor: 0 };
+    menuChanged = false;
+  }
   if (next.screen === 'done' && next.order && !next.order.number) {
     next = assignOrderNumber(next, takeOrderNumber());
+    registerSale(next.order.items, next.menu);
+    recordOrder(next.order, next.menu);
     state = next;
     render();
     printOrder(next.order);
@@ -308,14 +432,49 @@ function update(next) {
 // Sonidos arcade: se elige el sonido comparando el estado antes y después.
 // Con ?sonido=0 en la dirección se silencia.
 const sound = new URLSearchParams(location.search).get('sonido') === '0' ? { play() {} } : createSoundPlayer(window);
-function withSound(input, change) {
+function soundForPlayer(prev, next, input, player) {
+  if (player !== 2) return soundFor(prev, next, input);
+  if (!prev.p2 && next.p2) return 'coin'; // 2P se suma
+  if (prev.p2 && !next.p2) return next.screen === prev.screen ? 'back' : null;
+  if (!next.p2) return null;
+  return soundFor(asP2(prev), asP2(next), input);
+}
+
+function withSound(input, change, player = 1) {
   const prev = state;
   change();
-  const name = soundFor(prev, state, input);
+  const name = soundForPlayer(prev, state, input, player);
   if (name) sound.play(name);
 }
 
-attachInputs((input) => withSound(input, () => update(handleInput(state, input, Date.now()))), window);
+// El cartel "¡AGREGADO!" del jugador 2 se borra solo.
+let p2MessageTimer = null;
+function clearP2MessageSoon() {
+  clearTimeout(p2MessageTimer);
+  const message = state.p2?.message;
+  if (!message) return;
+  p2MessageTimer = setTimeout(() => {
+    if (state.p2?.message === message) {
+      state = { ...state, p2: { ...state.p2, message: null } };
+      render();
+    }
+  }, 1500);
+}
+
+attachInputs(
+  (input, player = 1) => {
+    music.wake();
+    withSound(
+      input,
+      () => {
+        update(handleInput(state, input, Date.now(), player));
+        if (player === 2) clearP2MessageSoon();
+      },
+      player,
+    );
+  },
+  window,
+);
 
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;
@@ -330,5 +489,292 @@ setInterval(() => {
 
 render();
 
+// Cambios del dashboard: se vuelve a leer menu-datos.js (y las ventas de los
+// otros kioscos) cada pocos segundos. El menú nuevo se aplica en la pantalla
+// de inicio, nunca en medio de un pedido.
+const MENU_REFRESH_MS = 10_000;
+function refreshMenu() {
+  const menu = currentMenu();
+  if (menuFingerprint(menu) === menuFingerprint(state.menu)) {
+    menuChanged = false;
+    return;
+  }
+  if (state.screen === 'attract' && !setupOpen) {
+    state = { ...state, menu, cursor: 0 };
+    menuChanged = false;
+    render();
+  } else {
+    menuChanged = true;
+  }
+}
+
+function loadScript(src) {
+  return new Promise((resolve) => {
+    const script = document.createElement('script');
+    script.src = `${src}?t=${Date.now()}`;
+    const done = () => {
+      script.remove();
+      resolve();
+    };
+    script.onload = done;
+    script.onerror = done;
+    document.head.appendChild(script);
+  });
+}
+
+async function reloadMenu() {
+  const previous = globalThis[MENU_GLOBAL];
+  globalThis[MENU_GLOBAL] = undefined;
+  await loadScript(MENU_FILE);
+  const menu = savedMenu();
+  // Archivo ausente o a medio escribir: se sigue con el menú que había.
+  if (!menu) globalThis[MENU_GLOBAL] = previous;
+  else baseMenu = menu;
+  music.setSettings(musicSettings);
+
+  const all = (globalThis[SALES_GLOBAL] = globalThis[SALES_GLOBAL] || {});
+  for (const letter of KIOSK_LETTERS.filter((l) => l !== KIOSK_LETTER)) {
+    all[letter] = undefined;
+    await loadScript(salesFile(letter));
+    if (all[letter]?.sold) otherSales[letter] = { sold: all[letter].sold };
+  }
+  refreshMenu();
+}
+setInterval(reloadMenu, MENU_REFRESH_MS);
+
+// ---------- ventas con stock ----------
+// Para que el otro kiosco y el dashboard vean lo vendido, este kiosco escribe
+// ventas-X.js en su carpeta. Eso necesita permiso de Chrome, que se da una
+// sola vez desde la configuración del kiosco (Ctrl+Shift+F, con mouse).
+
+
+function registerSale(items, menu) {
+  if (!items.some((i) => hasStock(menu, i))) return;
+  ownSales = recordSale(ownSales, menu, items);
+  try {
+    localStorage.setItem(SALES_KEY, JSON.stringify(ownSales));
+  } catch {}
+  writeSales();
+  menuChanged = true;
+}
+
+function hasStock(menu, item) {
+  return (
+    menu.burgers.find((b) => b.id === item.burgerId)?.stock != null ||
+    menu.sides.find((b) => b.id === item.sideId)?.stock != null ||
+    (menu.sauces ?? []).find((b) => b.id === item.sauceId)?.stock != null ||
+    menu.drinks.find((b) => b.id === item.drinkId)?.stock != null ||
+    (item.extraIds ?? []).some((id) => (menu.extras ?? []).find((e) => e.id === id)?.stock != null)
+  );
+}
+
+// ---------- registro de ventas por fecha (ver sales.js) ----------
+// Cada pedido queda en esta PC (por mes) y en pedidos-X-AAAA-MM.json en la
+// carpeta, para el calendario de ventas del dashboard.
+
+const ORDERS_KEY = `fatboy.pedidos.${KIOSK_LETTER}.`;
+const KEEP_MONTHS = 3;
+
+function storedMonths() {
+  const months = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(ORDERS_KEY)) months.push(key.slice(ORDERS_KEY.length));
+    }
+  } catch {}
+  return months.sort();
+}
+
+function storedOrders(month) {
+  try {
+    const list = JSON.parse(localStorage.getItem(ORDERS_KEY + month));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordOrder(order, menu) {
+  const rec = makeOrderRecord(menu, order, KIOSK_LETTER);
+  const month = monthKey(rec.at);
+  try {
+    localStorage.setItem(ORDERS_KEY + month, JSON.stringify([...storedOrders(month), rec]));
+    // Los meses viejos ya están en la carpeta: en esta PC se guardan los últimos.
+    const months = storedMonths();
+    if (dirStatus === 'ok') months.slice(0, -KEEP_MONTHS).forEach((m) => localStorage.removeItem(ORDERS_KEY + m));
+  } catch {}
+  writeSales();
+}
+
+async function writeText(name, text) {
+  const handle = await salesDir.getFileHandle(name, { create: true });
+  const out = await handle.createWritable();
+  await out.write(text);
+  await out.close();
+}
+
+// Junta lo que ya hay en el archivo con lo de esta PC, así nunca se pisan
+// pedidos (por ejemplo si se borró el navegador).
+async function writeOrders(month) {
+  let saved = [];
+  try {
+    saved = parseOrdersFile(await (await (await salesDir.getFileHandle(ordersFile(KIOSK_LETTER, month))).getFile()).text());
+  } catch {}
+  const seen = new Set();
+  const all = [...saved, ...storedOrders(month)].filter((o) => {
+    const id = `${o.number}|${o.at}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  all.sort((a, b) => (a.at < b.at ? -1 : 1));
+  await writeText(ordersFile(KIOSK_LETTER, month), serializeOrders(all));
+}
+
+let writing = Promise.resolve();
+function writeSales() {
+  if (dirStatus !== 'ok') return writing;
+  writing = writing.then(async () => {
+    try {
+      await writeText(salesFile(KIOSK_LETTER), serializeSales(KIOSK_LETTER, ownSales));
+      for (const month of storedMonths()) await writeOrders(month);
+    } catch {
+      dirStatus = 'error';
+    }
+  });
+  return writing;
+}
+
+function kioskDb(mode, fn) {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fatboy-kiosco', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      try {
+        const tx = req.result.transaction('kv', mode);
+        const r = fn(tx.objectStore('kv'));
+        tx.oncomplete = () => resolve(r?.result);
+        tx.onerror = () => reject(tx.error);
+      } catch (err) {
+        reject(err);
+      }
+    };
+  });
+}
+
+async function connectSavedFolder() {
+  if (typeof window.showDirectoryPicker !== 'function') return;
+  try {
+    salesDir = (await kioskDb('readonly', (s) => s.get('dir'))) ?? null;
+  } catch {}
+  if (!salesDir) return;
+  dirStatus = (await salesDir.queryPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt';
+  if (dirStatus === 'ok') writeSales();
+  if (state.screen === 'attract') render();
+}
+
+async function pickSalesFolder() {
+  try {
+    salesDir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
+  } catch {
+    return;
+  }
+  try {
+    await salesDir.getFileHandle('kiosco.html');
+  } catch {
+    setupMessage = `En "${salesDir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
+    salesDir = null;
+    return renderSetup();
+  }
+  try {
+    await kioskDb('readwrite', (s) => s.put(salesDir, 'dir'));
+  } catch {}
+  dirStatus = 'ok';
+  setupMessage = '';
+  await writeSales();
+  renderSetup();
+}
+
+async function grantSalesFolder() {
+  try {
+    dirStatus = (await salesDir.requestPermission({ mode: 'readwrite' })) === 'granted' ? 'ok' : 'prompt';
+  } catch {}
+  if (dirStatus === 'ok') await writeSales();
+  if (setupOpen) renderSetup();
+  else if (dirStatus !== 'ok') toggleSetup(true);
+  else render();
+}
+
+// ---------- configuración del kiosco (Ctrl+Shift+F) ----------
+
+
+function renderSetup() {
+  let panel = document.getElementById('setup');
+  if (!setupOpen) {
+    panel?.remove();
+    return;
+  }
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'setup';
+    document.body.appendChild(panel);
+  }
+  const status = {
+    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas y el stock se comparten con el otro kiosco y el dashboard.`,
+    prompt: `Chrome necesita permiso para la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Tocá PERMITIR y elegí <b>"Permitir en cada visita"</b>.`,
+    error: 'No se pudo escribir en la carpeta. Elegila de nuevo.',
+    none: 'Elegí la carpeta donde están kiosco.html y kiosco2.html (la misma del dashboard).',
+  }[dirStatus];
+  panel.innerHTML = `
+    <div class="setup-card">
+      <h2>CONFIGURACIÓN · KIOSCO ${esc(KIOSK_LETTER)}</h2>
+      <p>${status}</p>
+      ${setupMessage ? `<p class="setup-error">${esc(setupMessage)}</p>` : ''}
+      <div class="setup-actions">
+        ${dirStatus === 'prompt' ? '<button data-setup="grant" class="primary">PERMITIR</button>' : ''}
+        <button data-setup="pick" class="${dirStatus === 'none' || dirStatus === 'error' ? 'primary' : ''}">ELEGIR CARPETA</button>
+        <button data-setup="close">CERRAR</button>
+      </div>
+      <p class="setup-hint">Se usa con el mouse. Para volver a abrir esto: Ctrl+Shift+F.</p>
+    </div>`;
+}
+
+function toggleSetup(open) {
+  setupOpen = open;
+  setupMessage = '';
+  renderSetup();
+  if (!open) {
+    refreshMenu();
+    render();
+  }
+}
+
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      toggleSetup(!setupOpen);
+    } else if (setupOpen) {
+      if (e.key === 'Escape') toggleSetup(false);
+      e.stopImmediatePropagation();
+    }
+  },
+  true,
+);
+
+document.addEventListener('click', (e) => {
+  const action = e.target.closest?.('[data-setup]')?.dataset.setup;
+  if (action === 'open') toggleSetup(true);
+  if (action === 'pick') pickSalesFolder();
+  if (action === 'grant') grantSalesFolder();
+  if (action === 'close') toggleSetup(false);
+});
+
+connectSavedFolder();
+
 // Para pruebas manuales desde la consola.
-window.__kiosk = { getState: () => state };
+window.__kiosk = { getState: () => state, getSales: () => ownSales };

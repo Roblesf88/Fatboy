@@ -1,2 +1,5 @@
 node_modules/
 .DS_Store
+menu-datos.js
+ventas-*.js
+pedidos-*.json

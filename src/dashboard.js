@@ -1,0 +1,1029 @@
+// Dashboard de administración del kiosco FATBOY.
+//
+// Abre con doble clic (dashboard.html), pide un PIN y deja editar precios,
+// pausar artículos sin stock, agregar o borrar artículos y cambiar sus fotos.
+// Cada cambio se guarda solo en `menu-datos.js`, en la carpeta del kiosco, y
+// los dos kioscos lo toman en unos segundos.
+//
+// Para escribir en esa carpeta usa la "File System Access API" de Chrome: la
+// primera vez hay que elegir la carpeta y darle permiso de edición.
+
+import { MENU, MISSING_PRICE } from './menu.js';
+import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, readSettings, cleanPrice, cleanPercent, cleanStock, slugify, DEFAULT_STATS } from './menu-store.js';
+import { KIOSK_LETTERS, salesFile, parseSalesFile, stockLeft } from './stock.js';
+import { DEFAULT_MUSIC, cleanMusic } from './music.js';
+import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
+import { burgerPrice, formatPrice } from './kiosk.js';
+import { burgerSvg, logoSvg } from './burger-art.js';
+
+const root = document.getElementById('app');
+const PIN_KEY = 'fatboy.dashboard.pin';
+const LOCK_AFTER_MS = 5 * 60_000;
+const SAVE_DELAY_MS = 700;
+const PHOTO_MAX_PX = 600;
+const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f', '#b44dff', '#2bffb4', '#ff9f2b'];
+const TABS = [
+  { id: 'burgers', name: 'Burgers', add: 'Agregar burger', newName: 'Nueva burger' },
+  { id: 'sides', name: 'Acompañamientos', add: 'Agregar acompañamiento', newName: 'Nuevo acompañamiento' },
+  { id: 'sauces', name: 'Salsas', add: 'Agregar salsa', newName: 'Nueva salsa' },
+  { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
+  { id: 'extras', name: 'Extras', add: 'Agregar extra', newName: 'Nuevo extra' },
+];
+const ALL_CATEGORIES = TABS.map((t) => t.id);
+const canUseFolder = typeof window.showDirectoryPicker === 'function';
+// Logo de Organización Robles (encabezado del dashboard).
+const ORG_LOGO_SRC = 'assets/organizacion-robles.webp';
+
+const ui = {
+  screen: 'pin', // pin | create-pin | folder | editor
+  pinDraft: null, // primer ingreso al crear un PIN
+  pinError: '',
+  tab: 'burgers',
+  menu: normalizeMenu(MENU, MENU),
+  dir: null, // carpeta del kiosco
+  dirName: '',
+  needsPermission: false,
+  folderWarning: '',
+  saveState: 'idle', // idle | pending | saving | saved | error | download
+  saveError: '',
+  savedAt: null,
+  lastActivity: Date.now(),
+  music: { ...DEFAULT_MUSIC }, // música de fondo de los kioscos
+  orderReset: null, // fecha del último "reiniciar numeración"
+  sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
+  notice: '',
+  orders: [], // pedidos de todos los kioscos (pedidos-X-AAAA-MM.json)
+  salesMonth: monthKey(new Date()), // mes que muestra el calendario
+  salesFrom: dayKey(new Date()),
+  salesTo: dayKey(new Date()),
+};
+
+const esc = (s) =>
+  String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+// ---------- PIN ----------
+
+async function hashPin(pin) {
+  const bytes = new TextEncoder().encode(`fatboy:${pin}`);
+  if (crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 0;
+  for (const b of bytes) h = (h * 31 + b) | 0;
+  return `x${h}`;
+}
+
+function storedPin() {
+  try {
+    return localStorage.getItem(PIN_KEY);
+  } catch {
+    return null;
+  }
+}
+
+async function submitPin(pin) {
+  if (!/^\d{4,8}$/.test(pin)) {
+    ui.pinError = 'El PIN tiene que ser de 4 a 8 números.';
+    return render();
+  }
+  if (ui.screen === 'create-pin') {
+    if (ui.pinDraft == null) {
+      ui.pinDraft = pin;
+      ui.pinError = '';
+      return render();
+    }
+    if (ui.pinDraft !== pin) {
+      ui.pinDraft = null;
+      ui.pinError = 'Los PIN no coinciden. Probá de nuevo.';
+      return render();
+    }
+    localStorage.setItem(PIN_KEY, await hashPin(pin));
+    ui.pinDraft = null;
+    ui.pinError = '';
+    return unlock();
+  }
+  if ((await hashPin(pin)) !== storedPin()) {
+    ui.pinError = 'PIN incorrecto.';
+    return render();
+  }
+  ui.pinError = '';
+  return unlock();
+}
+
+function lock() {
+  if (ui.saveState === 'pending') saveNow();
+  ui.screen = storedPin() ? 'pin' : 'create-pin';
+  ui.pinDraft = null;
+  ui.pinError = '';
+  render();
+}
+
+async function unlock() {
+  ui.lastActivity = Date.now();
+  if (!canUseFolder) {
+    ui.screen = 'editor';
+    return render();
+  }
+  ui.screen = 'folder';
+  render();
+  const dir = await loadDirHandle();
+  if (dir) {
+    ui.dir = dir;
+    ui.dirName = dir.name;
+    const perm = await dir.queryPermission({ mode: 'readwrite' });
+    if (perm === 'granted') return openFolder();
+    ui.needsPermission = true;
+  }
+  render();
+}
+
+// ---------- carpeta del kiosco (IndexedDB guarda cuál es) ----------
+
+function idb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('fatboy-dashboard', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbDo(mode, fn) {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv', mode);
+    const req = fn(tx.objectStore('kv'));
+    tx.oncomplete = () => resolve(req?.result);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function loadDirHandle() {
+  try {
+    return (await idbDo('readonly', (s) => s.get('dir'))) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+async function saveDirHandle(dir) {
+  try {
+    await idbDo('readwrite', (s) => s.put(dir, 'dir'));
+  } catch {}
+}
+
+async function pickFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
+  } catch {
+    return; // canceló
+  }
+  ui.dir = dir;
+  ui.dirName = dir.name;
+  await saveDirHandle(dir);
+  await openFolder();
+}
+
+async function grantPermission() {
+  try {
+    if ((await ui.dir.requestPermission({ mode: 'readwrite' })) === 'granted') return openFolder();
+  } catch {}
+  ui.folderWarning = 'Chrome no dio permiso. Probá de nuevo o elegí la carpeta otra vez.';
+  render();
+}
+
+async function fileExists(dir, name) {
+  try {
+    await dir.getFileHandle(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function openFolder() {
+  await saving;
+  ui.needsPermission = false;
+  ui.folderWarning = '';
+  const dir = ui.dir;
+  const hasKiosk = (await fileExists(dir, 'kiosco.html')) || (await fileExists(dir, 'kiosco2.html'));
+  if (!hasKiosk) {
+    ui.folderWarning = `En la carpeta "${dir.name}" no está kiosco.html. Elegí la carpeta donde están kiosco.html y kiosco2.html.`;
+    ui.screen = 'folder';
+    return render();
+  }
+  try {
+    const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
+    const data = parseMenuFile(await file.text());
+    ui.menu = normalizeMenu(data, MENU);
+    ui.orderReset = readSettings(data).orderReset;
+    ui.music = readSettings(data).music;
+    ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
+    ui.saveState = 'saved';
+  } catch {
+    // Primera vez: arranca con el menú de fábrica y lo guarda.
+    ui.menu = normalizeMenu(MENU, MENU);
+    ui.screen = 'editor';
+    render();
+    return saveNow();
+  }
+  await readSales();
+  ui.screen = 'editor';
+  render();
+}
+
+// Lee ventas-A.js y ventas-B.js para mostrar cuánto stock queda.
+async function readSales() {
+  if (!ui.dir) return;
+  for (const letter of KIOSK_LETTERS) {
+    try {
+      const file = await (await ui.dir.getFileHandle(salesFile(letter))).getFile();
+      const sales = parseSalesFile(await file.text());
+      if (sales) ui.sales[letter] = sales;
+    } catch {}
+  }
+}
+
+function leftFor(cat, item) {
+  return stockLeft(ui.sales, cat, item);
+}
+
+function leftText(cat, item) {
+  const left = leftFor(cat, item);
+  if (left == null) return 'Vacío = sin límite';
+  if (left === 0) return 'AGOTADO: se pausó solo';
+  return `Quedan ${left}`;
+}
+
+setInterval(async () => {
+  if (ui.screen !== 'editor' || !ui.dir) return;
+  if (ui.tab === 'ventas') {
+    const before = ui.orders.length;
+    await readOrders();
+    // No redibuja mientras se elige una fecha.
+    if (ui.orders.length !== before && !root.contains(document.activeElement?.closest?.('[data-sales]'))) renderEditor();
+    return;
+  }
+  await readSales();
+  for (const card of root.querySelectorAll('[data-idx]')) {
+    const item = list()[Number(card.dataset.idx)];
+    const out = card.querySelector('[data-left]');
+    if (!item || !out) continue;
+    out.textContent = leftText(ui.tab, item);
+    out.classList.toggle('zero', leftFor(ui.tab, item) === 0);
+    card.classList.toggle('is-paused', item.available === false || leftFor(ui.tab, item) === 0);
+  }
+  renderStatus();
+}, 10_000);
+
+function resetNumbering() {
+  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001.')) return;
+  ui.orderReset = new Date().toISOString();
+  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001.';
+  renderEditor();
+  if (canUseFolder) saveNow();
+  else scheduleSave();
+}
+
+// ---------- guardar ----------
+
+let saveTimer = null;
+function scheduleSave() {
+  ui.saveState = canUseFolder ? 'pending' : 'download';
+  renderStatus();
+  if (!canUseFolder) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveNow, SAVE_DELAY_MS);
+}
+
+let saving = Promise.resolve();
+function saveNow() {
+  clearTimeout(saveTimer);
+  saving = saving.then(async () => {
+    if (!ui.dir) return;
+    ui.saveState = 'saving';
+    renderStatus();
+    try {
+      const menu = normalizeMenu(ui.menu, MENU);
+      const handle = await ui.dir.getFileHandle(MENU_FILE, { create: true });
+      // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
+      // kiosco nunca lee un archivo a medias.
+      const out = await handle.createWritable();
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music }));
+      await out.close();
+      ui.savedAt = new Date();
+      ui.saveState = 'saved';
+    } catch (err) {
+      ui.saveState = 'error';
+      ui.saveError = err?.message ?? String(err);
+    }
+    renderStatus();
+  });
+  return saving;
+}
+
+function downloadCopy() {
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music })], { type: 'text/javascript' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = MENU_FILE;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  if (!canUseFolder) {
+    ui.saveState = 'saved';
+    ui.savedAt = new Date();
+    renderStatus();
+  }
+}
+
+async function loadFromFile(file) {
+  const data = parseMenuFile(await file.text());
+  if (!data) return window.alert('Ese archivo no es un menu-datos.js válido.');
+  ui.menu = normalizeMenu(data, MENU);
+  ui.orderReset = readSettings(data).orderReset;
+  ui.music = readSettings(data).music;
+  renderEditor();
+  scheduleSave();
+}
+
+// ---------- fotos ----------
+
+async function photoToDataUrl(file) {
+  const bitmap = await createImageBitmap(file);
+  const scale = Math.min(1, PHOTO_MAX_PX / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  // WebP conserva la transparencia (fotos recortadas) y pesa poco.
+  return canvas.toDataURL('image/webp', 0.85);
+}
+
+// ---------- edición ----------
+
+function list(cat = ui.tab) {
+  return ui.menu[cat];
+}
+
+function isNone(cat, item) {
+  return item.id === NONE_IDS[cat];
+}
+
+function newId(cat, name) {
+  const base = slugify(name) || 'item';
+  const used = new Set(list(cat).map((i) => i.id));
+  let id = base;
+  for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+function addItem() {
+  const tab = TABS.find((t) => t.id === ui.tab);
+  const cat = ui.tab;
+  const id = newId(cat, `${tab.newName}-${Date.now().toString(36)}`);
+  const item =
+    cat === 'burgers'
+      ? {
+          id,
+          name: tab.newName,
+          tagline: '',
+          color: PALETTE[list(cat).length % PALETTE.length],
+          stats: { ...DEFAULT_STATS },
+          basePrice: MISSING_PRICE,
+          upcharge: { doble: 0, triple: 0 },
+          image: null,
+          available: true,
+        }
+      : { id, name: tab.newName, price: MISSING_PRICE, image: null, available: true };
+  // Antes de "Ninguno", que siempre va al final.
+  const items = list(cat);
+  const at = items.length > 0 && isNone(cat, items.at(-1)) ? items.length - 1 : items.length;
+  items.splice(at, 0, item);
+  renderEditor();
+  scheduleSave();
+  const input = root.querySelector(`[data-idx="${at}"] input[data-field="name"]`);
+  input?.scrollIntoView({ block: 'center' });
+  input?.select();
+}
+
+function setField(item, field, value) {
+  switch (field) {
+    case 'name':
+    case 'tagline':
+      item[field] = value;
+      break;
+    case 'price':
+    case 'basePrice':
+      item[field] = cleanPrice(value);
+      break;
+    case 'doble':
+    case 'triple':
+      item.upcharge = { ...item.upcharge, [field]: cleanPercent(value) };
+      break;
+    case 'color':
+      item.color = value;
+      break;
+    case 'stock': {
+      // Cargar stock arranca la cuenta de ventas de cero.
+      const stock = cleanStock(value);
+      if (stock == null) {
+        delete item.stock;
+        delete item.stockSetAt;
+      } else {
+        item.stock = stock;
+        item.stockSetAt = new Date().toISOString();
+      }
+      break;
+    }
+    default:
+      if (field.startsWith('stat-')) item.stats = { ...item.stats, [field.slice(5)]: Number(value) };
+  }
+}
+
+function setPricing(item, mode) {
+  if (mode === 'unica' && item.price == null) {
+    item.price = item.basePrice ?? MISSING_PRICE;
+    delete item.basePrice;
+    delete item.upcharge;
+  } else if (mode === 'tamanos' && item.price != null) {
+    item.basePrice = item.price;
+    item.upcharge = { doble: 0, triple: 0 };
+    delete item.price;
+  }
+}
+
+// ---------- pantallas ----------
+
+function render() {
+  root.dataset.screen = ui.screen;
+  if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
+  if (ui.screen === 'folder') return renderFolder();
+  renderEditor();
+}
+
+function renderPin() {
+  const creating = ui.screen === 'create-pin';
+  const title = creating ? (ui.pinDraft == null ? 'CREÁ UN PIN' : 'REPETÍ EL PIN') : 'INGRESÁ EL PIN';
+  const help = creating
+    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números para que los clientes no puedan entrar.'
+    : 'Dashboard de precios y stock.';
+  root.innerHTML = `
+    <section class="center-card">
+      <div class="logo">${logoSvg(180)}</div>
+      <h1>${title}</h1>
+      <p class="muted">${esc(help)}</p>
+      <form id="pin-form" autocomplete="off">
+        <input id="pin" class="pin-input" type="password" inputmode="numeric" maxlength="8" autofocus aria-label="PIN">
+        <button class="btn primary" type="submit">${creating ? 'CONTINUAR' : 'ENTRAR'}</button>
+      </form>
+      ${ui.pinError ? `<p class="error">${esc(ui.pinError)}</p>` : ''}
+    </section>`;
+  root.querySelector('#pin').focus();
+}
+
+function renderFolder() {
+  let body;
+  if (ui.needsPermission) {
+    body = `
+      <p>Chrome necesita tu permiso para guardar los cambios en la carpeta <b>${esc(ui.dirName)}</b>.</p>
+      <button class="btn primary" data-action="grant">PERMITIR ACCESO</button>
+      <p class="muted small">Si Chrome ofrece <b>"Permitir en cada visita"</b>, elegilo y no lo vuelve a preguntar.</p>
+      <button class="btn ghost" data-action="pick">ELEGIR OTRA CARPETA</button>`;
+  } else {
+    body = `
+      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los dos kioscos lo leen.</p>
+      <button class="btn primary" data-action="pick">ELEGIR CARPETA DEL KIOSCO</button>
+      <p class="muted small">Cuando Chrome pregunte, tocá <b>"Ver archivos"</b> y después <b>"Guardar cambios"</b>. Se hace una sola vez.</p>`;
+  }
+  root.innerHTML = `
+    <section class="center-card wide">
+      <div class="logo">${logoSvg(140)}</div>
+      <h1>CARPETA DEL KIOSCO</h1>
+      ${body}
+      ${ui.folderWarning ? `<p class="error">${esc(ui.folderWarning)}</p>` : ''}
+    </section>`;
+}
+
+function statusText() {
+  const time = ui.savedAt ? ui.savedAt.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
+  switch (ui.saveState) {
+    case 'pending':
+    case 'saving':
+      return { cls: 'busy', text: 'Guardando…' };
+    case 'saved':
+      return canUseFolder
+        ? { cls: 'ok', text: `Guardado a las ${time}. Los kioscos lo toman en unos segundos, cuando vuelven al inicio.` }
+        : { cls: 'ok', text: `Copia descargada a las ${time}. Copiá menu-datos.js a la carpeta del kiosco.` };
+    case 'error':
+      return { cls: 'bad', text: `No se pudo guardar: ${ui.saveError}` };
+    case 'download':
+      return { cls: 'warn', text: 'Hay cambios sin guardar: tocá "Descargar menú" y copiá el archivo a la carpeta del kiosco.' };
+    default:
+      return { cls: '', text: '' };
+  }
+}
+
+function renderStatus() {
+  const el = root.querySelector('#status');
+  if (!el) return;
+  const { cls, text } = statusText();
+  el.className = `status ${cls}`;
+  el.textContent = text;
+  const counts = root.querySelector('#counts');
+  if (counts) counts.innerHTML = countsHtml();
+  const kiosks = root.querySelector('#kiosks');
+  if (kiosks) kiosks.innerHTML = kiosksHtml();
+}
+
+// Estado de cada kiosco para el stock: si escribió su ventas-X.js, está
+// conectado a la carpeta y su stock se comparte.
+function kiosksHtml() {
+  const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
+  if (!usesStock || !canUseFolder) return '';
+  return KIOSK_LETTERS.map((letter) => {
+    const sales = ui.sales[letter];
+    if (sales) {
+      const when = sales.savedAt ? new Date(sales.savedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '';
+      return `<span class="kiosk ok">Kiosco ${letter}: conectado${when ? ` · último dato ${esc(when)}` : ''}</span>`;
+    }
+    return `<span class="kiosk bad">Kiosco ${letter}: sin conectar. Sus ventas no descuentan stock acá. Conectalo desde el aviso amarillo de su pantalla de inicio.</span>`;
+  }).join('');
+}
+
+function countsHtml() {
+  const all = ALL_CATEGORIES.flatMap((cat) => ui.menu[cat]);
+  const missing = all.filter((i) => i.price === MISSING_PRICE || i.basePrice === MISSING_PRICE).length;
+  const paused = ALL_CATEGORIES.reduce(
+    (n, cat) => n + ui.menu[cat].filter((i) => i.available === false || leftFor(cat, i) === 0).length,
+    0,
+  );
+  return `
+    <span class="count ${paused ? 'paused' : ''}">${paused} pausado${paused === 1 ? '' : 's'}</span>
+    <span class="count ${missing ? 'missing' : ''}">${missing} sin precio</span>`;
+}
+
+function thumb(item, cat) {
+  const color = item.color ?? '#3fd8ff';
+  const inner = item.image
+    ? `<img src="${esc(item.image)}" alt="">`
+    : cat === 'burgers'
+      ? burgerSvg({ color, patties: item.price != null ? 1 : 2, size: 90 })
+      : '<span class="no-photo">SIN FOTO</span>';
+  return `
+    <div class="thumb">
+      <label class="thumb-pick" title="Cambiar foto">
+        ${inner}
+        <input type="file" accept="image/*" data-field="image" hidden>
+        <span class="thumb-label">CAMBIAR FOTO</span>
+      </label>
+      ${item.image ? '<button class="link" data-action="remove-photo">quitar foto</button>' : ''}
+    </div>`;
+}
+
+function priceInput(field, value, label) {
+  const shown = value === MISSING_PRICE ? '' : value;
+  return `
+    <label class="field price ${value === MISSING_PRICE ? 'missing' : ''}">
+      <span>${label}</span>
+      <span class="money"><i>$</i><input type="number" min="0" step="100" inputmode="numeric" data-field="${field}" value="${esc(shown)}" placeholder="99999"></span>
+      <em>FALTA PRECIO</em>
+    </label>`;
+}
+
+function burgerPrices(b) {
+  if (b.price != null) return `<div class="prices">${priceInput('price', b.price, 'Precio único')}</div>`;
+  const pct = (size) => `
+    <label class="field pct">
+      <span>${size === 'doble' ? 'Doble' : 'Triple'}: recargo</span>
+      <span class="money"><input type="number" min="0" step="0.5" data-field="${size}" value="${esc(b.upcharge?.[size] ?? 0)}"><i>%</i></span>
+      <b class="result" data-result="${size}">= ${formatPrice(burgerPrice(b, size))}</b>
+    </label>`;
+  return `<div class="prices">${priceInput('basePrice', b.basePrice, 'Simple (precio base)')}${pct('doble')}${pct('triple')}</div>`;
+}
+
+function burgerExtras(b) {
+  const stats = Object.keys(DEFAULT_STATS)
+    .map(
+      (k) => `
+      <label class="field small-field"><span>${k.toUpperCase()}</span>
+        <select data-field="stat-${k}">${[0, 1, 2, 3, 4, 5].map((n) => `<option ${b.stats?.[k] === n ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      </label>`,
+    )
+    .join('');
+  return `
+    <details class="extras">
+      <summary>Más opciones</summary>
+      <div class="extras-body">
+        <div class="seg">
+          <button class="${b.price == null ? 'on' : ''}" data-action="pricing" data-mode="tamanos">Simple / doble / triple</button>
+          <button class="${b.price != null ? 'on' : ''}" data-action="pricing" data-mode="unica">Precio único</button>
+        </div>
+        <label class="field small-field"><span>COLOR</span><input type="color" data-field="color" value="${esc(b.color)}"></label>
+        ${stats}
+      </div>
+    </details>`;
+}
+
+function itemCard(item, idx, cat) {
+  const items = list(cat);
+  if (isNone(cat, item)) {
+    return `<li class="card none-card">"${esc(item.name)}" siempre aparece al final y vale $0.</li>`;
+  }
+  const burger = cat === 'burgers';
+  const lastMovable = items.findLastIndex((i) => !isNone(cat, i));
+  const soldOut = leftFor(cat, item) === 0;
+  return `
+    <li class="card ${item.available === false || soldOut ? 'is-paused' : ''}" data-idx="${idx}" style="--c:${esc(item.color ?? '#3fd8ff')}">
+      ${thumb(item, cat)}
+      <div class="card-main">
+        <div class="row">
+          <label class="field grow"><span>Nombre</span><input type="text" maxlength="60" data-field="name" value="${esc(item.name)}"></label>
+          ${burger ? '' : priceInput('price', item.price, 'Precio')}
+          <div class="stock-box">
+            <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
+              ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
+            </button>
+            <label class="field stock-field">
+              <span>Stock</span>
+              <input type="number" min="0" step="1" inputmode="numeric" data-field="stock" value="${item.stock ?? ''}" placeholder="sin límite">
+              <small data-left class="${soldOut ? 'zero' : ''}">${esc(leftText(cat, item))}</small>
+            </label>
+          </div>
+        </div>
+        ${burger ? `<label class="field"><span>Descripción</span><input type="text" maxlength="100" data-field="tagline" value="${esc(item.tagline)}"></label>` : ''}
+        ${burger ? burgerPrices(item) : ''}
+        ${burger ? burgerExtras(item) : ''}
+      </div>
+      <div class="card-side">
+        <button class="icon" data-action="up" title="Subir" ${idx === 0 ? 'disabled' : ''}>▲</button>
+        <button class="icon" data-action="down" title="Bajar" ${idx >= lastMovable ? 'disabled' : ''}>▼</button>
+        <button class="icon danger" data-action="delete" title="Borrar">✕</button>
+      </div>
+    </li>`;
+}
+
+function renderEditor() {
+  root.dataset.screen = 'editor';
+  const sales = ui.tab === 'ventas';
+  const tab = TABS.find((t) => t.id === ui.tab);
+  const items = sales ? [] : list();
+  const tabs =
+    TABS.map(
+      (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
+    ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>`;
+  const folder = canUseFolder
+    ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
+    : `<span class="warn-text small">Este navegador no puede guardar solo en la carpeta: usá Chrome. Mientras tanto, descargá el menú y copialo a mano.</span>`;
+  root.innerHTML = `
+    <header class="top">
+      <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
+      <div id="counts" class="counts">${countsHtml()}</div>
+      <div class="top-actions">
+        ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
+        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
+        <button class="btn ghost" data-action="menu-tools">COPIAS</button>
+        <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
+        <button class="btn ghost" data-action="lock">SALIR</button>
+      </div>
+    </header>
+    <div class="tools" hidden>
+      <button class="btn ghost" data-action="download">Descargar copia de seguridad</button>
+      <label class="btn ghost">Cargar una copia<input type="file" accept=".js,text/javascript" data-action="restore" hidden></label>
+    </div>
+    <nav class="tabs">${tabs}</nav>
+    <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
+    <div id="kiosks" class="kiosks">${kiosksHtml()}</div>
+    <div class="music">
+      <label class="music-toggle"><input type="checkbox" data-music="on" ${ui.music.on ? 'checked' : ''}> Música de fondo</label>
+      <input type="range" min="0" max="100" step="5" data-music="volume" value="${ui.music.volume}" ${ui.music.on ? '' : 'disabled'} aria-label="Volumen de la música">
+      <span class="music-vol">${ui.music.on ? `${ui.music.volume} %` : 'apagada'}</span>
+      <span class="muted small">Calma en el inicio, aventura mientras compran.</span>
+    </div>
+    ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
+    ${
+      sales
+        ? renderSales()
+        : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
+    <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
+    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`
+    }`;
+  renderStatus();
+}
+
+// ---------- ventas ----------
+
+// Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+async function readOrders() {
+  if (!ui.dir?.values) return;
+  const orders = [];
+  try {
+    for await (const handle of ui.dir.values()) {
+      if (handle.kind !== 'file' || !ORDERS_FILE_RE.test(handle.name)) continue;
+      orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
+    }
+    ui.orders = orders;
+  } catch {}
+}
+
+const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  return monthKey(new Date(y, m - 1 + delta, 1));
+}
+
+function formatDay(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function renderCalendar() {
+  const [y, m] = ui.salesMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const days = new Date(y, m, 0).getDate();
+  const offset = (first.getDay() + 6) % 7; // lunes primero
+  const month = summarize(ui.orders, `${ui.salesMonth}-01`, `${ui.salesMonth}-31`);
+  const today = dayKey(new Date());
+  const cells = [];
+  for (let i = 0; i < offset; i++) cells.push('<span class="cal-empty"></span>');
+  for (let d = 1; d <= days; d++) {
+    const day = `${ui.salesMonth}-${String(d).padStart(2, '0')}`;
+    const info = month.byDay[day];
+    const classes = ['cal-day'];
+    if (day >= ui.salesFrom && day <= ui.salesTo) classes.push('on');
+    if (day === today) classes.push('today');
+    if (info) classes.push('has');
+    cells.push(`
+      <button class="${classes.join(' ')}" data-action="sales-day" data-day="${day}">
+        <b>${d}</b>
+        ${info ? `<span>${formatPrice(info.total)}</span><small>${info.count} ped.</small>` : ''}
+      </button>`);
+  }
+  return `
+    <div class="calendar">
+      <div class="cal-head">
+        <button class="icon" data-action="sales-month" data-delta="-1" title="Mes anterior">◀</button>
+        <h2>${MONTHS[m - 1].toUpperCase()} ${y}</h2>
+        <button class="icon" data-action="sales-month" data-delta="1" title="Mes siguiente">▶</button>
+      </div>
+      <div class="cal-grid">${WEEKDAYS.map((w) => `<span class="cal-wd">${w}</span>`).join('')}${cells.join('')}</div>
+      <div class="cal-foot">Total del mes: <b>${formatPrice(month.total)}</b> · ${month.count} pedidos</div>
+    </div>`;
+}
+
+function itemsTable(rows, title) {
+  if (rows.length === 0) return '';
+  const body = rows
+    .map((r) => {
+      const sizes = Object.entries(r.sizes)
+        .map(([size, n]) => `${n} ${size.toLowerCase()}`)
+        .join(' · ');
+      return `<tr><td class="qty">${r.qty}</td><td>${esc(r.name)}${sizes ? `<small>${esc(sizes)}</small>` : ''}</td><td class="r">${formatPrice(r.total)}</td></tr>`;
+    })
+    .join('');
+  return `
+    <table class="consolidated">
+      <thead><tr><th>Cant.</th><th>${title}</th><th class="r">Total</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+}
+
+function renderSales() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para ver las ventas, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const sum = summarize(ui.orders, ui.salesFrom, ui.salesTo);
+  const range = ui.salesFrom === ui.salesTo ? formatDay(ui.salesFrom) : `del ${formatDay(ui.salesFrom)} al ${formatDay(ui.salesTo)}`;
+  const kiosks = Object.entries(sum.byKiosk)
+    .sort()
+    .map(([k, v]) => `<span>Kiosco ${esc(k)}: <b>${formatPrice(v.total)}</b> · ${v.count} ped.</span>`)
+    .join('');
+  const of = (kind) => sum.items.filter((i) => i.kind === kind);
+  const empty = sum.count === 0 ? '<p class="muted">No hay pedidos en esas fechas.</p>' : '';
+  return `
+    <section class="sales">
+      <div class="sales-controls">
+        <button class="btn ghost" data-action="sales-quick" data-q="hoy">HOY</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="ayer">AYER</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="mes">ESTE MES</button>
+        <label class="field"><span>Desde</span><input type="date" data-sales="from" value="${ui.salesFrom}"></label>
+        <label class="field"><span>Hasta</span><input type="date" data-sales="to" value="${ui.salesTo}"></label>
+        <button class="btn ghost" data-action="sales-print">IMPRIMIR</button>
+      </div>
+      <div class="sales-body">
+        ${renderCalendar()}
+        <div class="sales-report">
+          <h2 class="sales-range">${esc(range)}</h2>
+          <div class="sales-cards">
+            <div class="kpi"><span>VENDIDO</span><b>${formatPrice(sum.total)}</b></div>
+            <div class="kpi"><span>PEDIDOS</span><b>${sum.count}</b></div>
+            <div class="kpi"><span>PROMEDIO</span><b>${formatPrice(sum.average)}</b></div>
+          </div>
+          ${kiosks ? `<div class="sales-kiosks">${kiosks}</div>` : ''}
+          ${empty}
+          ${itemsTable(of('burger'), 'Burgers')}
+          ${itemsTable(of('side'), 'Acompañamientos')}
+          ${itemsTable(of('sauce'), 'Salsas')}
+          ${itemsTable(of('drink'), 'Bebidas')}
+          ${itemsTable(of('extra'), 'Extras')}
+          <p class="muted small">Son los pedidos hechos en los kioscos conectados a la carpeta. Se cobran en la caja, así que un pedido que no se pagó también figura acá.</p>
+        </div>
+      </div>
+    </section>`;
+}
+
+function setSalesRange(from, to) {
+  ui.salesFrom = from <= to ? from : to;
+  ui.salesTo = from <= to ? to : from;
+  ui.salesMonth = ui.salesFrom.slice(0, 7);
+  renderEditor();
+}
+
+// ---------- eventos ----------
+
+function cardItem(el) {
+  const card = el.closest('[data-idx]');
+  if (!card) return null;
+  const idx = Number(card.dataset.idx);
+  return { idx, item: list()[idx], card };
+}
+
+root.addEventListener('submit', (e) => {
+  if (e.target.id !== 'pin-form') return;
+  e.preventDefault();
+  submitPin(root.querySelector('#pin').value.trim());
+});
+
+root.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.tagName === 'INPUT') return;
+  const action = btn.dataset.action;
+  const target = cardItem(btn);
+  switch (action) {
+    case 'pick':
+      return pickFolder();
+    case 'grant':
+      return grantPermission();
+    case 'lock':
+      return lock();
+    case 'change-pin':
+      if (ui.saveState === 'pending') saveNow();
+      ui.screen = 'create-pin';
+      ui.pinDraft = null;
+      return render();
+    case 'download':
+      return downloadCopy();
+    case 'menu-tools': {
+      const tools = root.querySelector('.tools');
+      tools.hidden = !tools.hidden;
+      return;
+    }
+    case 'tab':
+      ui.tab = btn.dataset.tab;
+      renderEditor();
+      if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
+      return;
+    case 'sales-day':
+      return setSalesRange(btn.dataset.day, btn.dataset.day);
+    case 'sales-month': {
+      ui.salesMonth = shiftMonth(ui.salesMonth, Number(btn.dataset.delta));
+      return renderEditor();
+    }
+    case 'sales-quick': {
+      const now = new Date();
+      if (btn.dataset.q === 'hoy') return setSalesRange(dayKey(now), dayKey(now));
+      if (btn.dataset.q === 'ayer') {
+        const y = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+        return setSalesRange(y, y);
+      }
+      const month = monthKey(now);
+      return setSalesRange(`${month}-01`, dayKey(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+    }
+    case 'sales-print':
+      return window.print();
+    case 'add':
+      return addItem();
+    case 'reset-numbering':
+      return resetNumbering();
+    case 'dismiss':
+      ui.notice = '';
+      return renderEditor();
+  }
+  if (!target) return;
+  const { idx, item } = target;
+  const items = list();
+  switch (action) {
+    case 'toggle':
+      item.available = item.available === false;
+      break;
+    case 'remove-photo':
+      e.preventDefault();
+      item.image = null;
+      break;
+    case 'up':
+    case 'down': {
+      const to = action === 'up' ? idx - 1 : idx + 1;
+      if (to < 0 || to >= items.length || isNone(ui.tab, items[to])) return;
+      [items[idx], items[to]] = [items[to], items[idx]];
+      break;
+    }
+    case 'delete':
+      if (!window.confirm(`¿Borrar "${item.name}" del menú? Si solo falta stock, mejor usá PAUSAR.`)) return;
+      items.splice(idx, 1);
+      break;
+    case 'pricing':
+      setPricing(item, btn.dataset.mode);
+      break;
+    default:
+      return;
+  }
+  const open = target.card.querySelector('details')?.open;
+  renderEditor();
+  if (open) root.querySelector(`[data-idx="${idx}"] details`)?.setAttribute('open', '');
+  scheduleSave();
+});
+
+root.addEventListener('input', (e) => {
+  const musicField = e.target.dataset.music;
+  if (musicField) {
+    ui.music = cleanMusic({ ...ui.music, [musicField]: musicField === 'on' ? e.target.checked : e.target.value });
+    const range = root.querySelector('[data-music="volume"]');
+    range.disabled = !ui.music.on;
+    root.querySelector('.music-vol').textContent = ui.music.on ? `${ui.music.volume} %` : 'apagada';
+    return scheduleSave();
+  }
+  const field = e.target.dataset.field;
+  if (!field || field === 'image') return;
+  const target = cardItem(e.target);
+  if (!target) return;
+  setField(target.item, field, e.target.value);
+  // Actualiza solo lo calculado, sin redibujar (así no se pierde el cursor).
+  for (const size of ['doble', 'triple']) {
+    const out = target.card.querySelector(`[data-result="${size}"]`);
+    if (out) out.textContent = `= ${formatPrice(burgerPrice(target.item, size))}`;
+  }
+  if (field === 'color') target.card.style.setProperty('--c', e.target.value);
+  if (field === 'stock') {
+    const out = target.card.querySelector('[data-left]');
+    out.textContent = leftText(ui.tab, target.item);
+    out.classList.toggle('zero', leftFor(ui.tab, target.item) === 0);
+  }
+  scheduleSave();
+});
+
+root.addEventListener('focusout', (e) => {
+  // Al salir de un campo, muestra cómo quedó guardado (vacío = falta precio).
+  const field = e.target.dataset?.field;
+  const target = field && cardItem(e.target);
+  if (!target) return;
+  const { item } = target;
+  if (field === 'name' && !item.name.trim()) item.name = 'Sin nombre';
+  if (field === 'name' || field === 'tagline') e.target.value = item[field].trim();
+  if (field === 'price' || field === 'basePrice') {
+    e.target.value = item[field] === MISSING_PRICE ? '' : item[field];
+    e.target.closest('.field').classList.toggle('missing', item[field] === MISSING_PRICE);
+  }
+  if (field === 'doble' || field === 'triple') e.target.value = item.upcharge[field];
+  if (field === 'stock') e.target.value = item.stock ?? '';
+});
+
+root.addEventListener('change', async (e) => {
+  const salesField = e.target.dataset.sales;
+  if (salesField && e.target.value) {
+    return setSalesRange(salesField === 'from' ? e.target.value : ui.salesFrom, salesField === 'to' ? e.target.value : ui.salesTo);
+  }
+  if (e.target.dataset.action === 'restore' && e.target.files[0]) return loadFromFile(e.target.files[0]);
+  if (e.target.dataset.field !== 'image' || !e.target.files[0]) return;
+  const target = cardItem(e.target);
+  if (!target) return;
+  try {
+    target.item.image = await photoToDataUrl(e.target.files[0]);
+  } catch {
+    return window.alert('No se pudo abrir esa imagen. Probá con un JPG o PNG.');
+  }
+  renderEditor();
+  scheduleSave();
+});
+
+// Se bloquea solo tras 5 minutos sin uso.
+for (const type of ['pointerdown', 'keydown']) {
+  window.addEventListener(type, () => (ui.lastActivity = Date.now()), true);
+}
+setInterval(() => {
+  if (ui.screen !== 'pin' && ui.screen !== 'create-pin' && Date.now() - ui.lastActivity > LOCK_AFTER_MS) {
+    lock();
+  }
+}, 5000);
+
+window.addEventListener('beforeunload', (e) => {
+  if (ui.saveState === 'pending' || ui.saveState === 'download') e.preventDefault();
+});
+
+ui.screen = storedPin() ? 'pin' : 'create-pin';
+render();
+
+// Para pruebas.
+window.__dashboard = { ui, saveNow };

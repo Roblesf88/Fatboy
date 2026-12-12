@@ -7,8 +7,8 @@ Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los bot
 
 1. **Inicio**: logo y "Presioná cualquier botón". Se vuelve acá solo tras **30 segundos** sin tocar nada (el contador arriba al centro, estilo juego de pelea, muestra cuánto falta).
 2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
-3. **Subventanas** en orden: tamaño (simple / doble / triple), acompañamiento, bebida.
-4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **OTRA**, **PAGAR** y **CANCELAR**.
+3. **Subventanas** en orden: tamaño (simple / doble / triple, viene marcada la **doble**), acompañamiento, **salsa** (una sola, sin costo; "Sin salsa" al final), bebida y **extras** (hasta 2, se marcan y se confirma con LISTO / SIN EXTRAS).
+4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **PAGAR**, **OTRA** y **CANCELAR**. Viene marcada **OTRA** (al medio): para pagar hay que moverse a la izquierda. Si el cliente vuelve al pedido con "volver" (desde el pago o desde la grilla), queda marcada **PAGAR**.
 5. **Pago**: muestra el total y **FINALIZAR PEDIDO**. Tarjeta NFC y QR aparecen como "próximamente".
 6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio.
 
@@ -33,6 +33,19 @@ Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no
 | Botón 1 | Enter, Z, 1, Espacio | Elegir |
 | Botón 2 | Escape, X, 2, Retroceso | Volver |
 | Botones 3 a 6 | 3 a 6 | Libres por ahora |
+| Jugador 2: palanca | W A S D | Moverse (2P) |
+| Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
+| Jugador 2: botón 2 | G | Volver / salir del 2P |
+
+### Música de fondo
+
+Dos melodías chiptune originales, generadas en el momento (sin archivos de audio): una **tranquila** en la pantalla de inicio y una de **aventura** mientras se arma el pedido. En el dashboard se apaga o se cambia el volumen; los kioscos lo toman en unos segundos. Con el `.bat` arranca sola; abriendo el `.html` a mano, empieza al primer botón.
+
+### Modo 2 jugadores
+
+La pantalla arranca solo con **1P**. Si el jugador 2 aprieta su botón de avanzar (F), la pantalla se divide: 1P a la izquierda, 2P a la derecha, cada uno con su burger y con su acompañamiento, salsa, bebida y extras en su mitad. Los combos de los dos van al **mismo pedido** y salen en el mismo ticket. Paga el 1P (no se puede pagar mientras el 2P está armando un combo). El 2P sale con su botón de volver (G) desde la grilla.
+
+Con dos encoders USB, el segundo joystick conectado es el del jugador 2.
 
 Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick (Gamepad API) o como teclado: los dos funcionan.
 
@@ -46,7 +59,7 @@ Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick
 
 **Impresora**: la ticketera tiene que estar instalada como **impresora predeterminada** de Windows. Abierto con el `.bat`, Chrome imprime directo sin mostrar el diálogo. Abriendo el `.html` a mano, aparece el diálogo de impresión.
 
-`kiosco.html` y `kiosco2.html` son el kiosco entero en un solo archivo. Se regeneran con `npm run build` después de cambiar el código o el menú.
+`kiosco.html`, `kiosco2.html` y `dashboard.html` son archivos sueltos que abren con doble clic. Se regeneran con `npm run build` después de cambiar el código o el menú.
 
 ### Para desarrollo
 
@@ -63,21 +76,62 @@ En la PC del local, abrir Chrome en modo kiosco (pantalla completa, sin barras):
 chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 http://localhost:8080
 ```
 
+## Dashboard: precios, stock y fotos
+
+Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mouse y teclado.
+
+1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Después lo pide siempre, y se bloquea solo a los 5 minutos sin uso.
+2. **Carpeta del kiosco**: la primera vez pide elegir la carpeta donde están `kiosco.html` y `kiosco2.html`. Chrome pregunta dos veces: **Ver archivos** y **Guardar cambios**. Si ofrece **Permitir en cada visita**, elegirlo.
+   Conviene que sea una carpeta propia, por ejemplo `C:\FATBOY` o `Escritorio\FATBOY`: Chrome no deja elegir el Escritorio o Descargas sueltos.
+3. **Editar**: pestañas Burgers / Acompañamientos / Salsas / Bebidas / Extras. En cada artículo:
+   - **EN VENTA / PAUSADO**: pausar cuando se agota. En el kiosco aparece **AGOTADO** / **SIN STOCK**.
+   - **Precio**. En las burgers: precio de la simple y **% de recargo** para la doble y la triple (muestra el resultado, redondeado a $100). En "Más opciones" se puede cambiar a **precio único** (como los nuggets), el color y las barras de la ficha.
+   - **Foto**: clic en la imagen y elegir un archivo. Se achica sola. "quitar foto" vuelve a la ilustración.
+   - **Stock** (debajo de EN VENTA): cuántas unidades hay. Cada venta lo descuenta y al llegar a 0 el artículo aparece agotado solo. Vacío = sin límite. Volver a cargar un número arranca la cuenta de nuevo.
+   - **▲ ▼** cambia el orden en el kiosco, **✕** borra. "Ninguno" / "Ninguna" siempre quedan al final.
+   - **+ AGREGAR** al final de cada pestaña.
+   - Precio vacío = **99999** (y se marca "FALTA PRECIO").
+
+Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los dos kioscos vuelven a leer ese archivo cada 10 segundos y aplican el menú nuevo **cuando están en la pantalla de inicio** (nunca en medio de un pedido). No hace falta reiniciarlos.
+
+- **Ventas** (pestaña amarilla): calendario del mes con lo vendido cada día. Al tocar un día (o HOY / AYER / ESTE MES, o un rango Desde/Hasta) muestra el total, la cantidad de pedidos, el promedio, cada kiosco y el **consolidado por artículo** (por ejemplo "20 Bacon Burger · 12 doble · 8 simple"). IMPRIMIR saca el consolidado en papel. Cada kiosco guarda sus pedidos en `pedidos-A-AAAA-MM.json` / `pedidos-B-…` en la carpeta (necesita estar conectado, ver abajo).
+- **REINICIAR NUMERACIÓN**: el próximo pedido de cada kiosco vuelve a salir A001 / B001.
+- **COPIAS** → "Descargar copia de seguridad" baja `menu-datos.js`; "Cargar una copia" lo restaura.
+- Al actualizar el kiosco con un ZIP nuevo, copiar `menu-datos.js` a la carpeta nueva (o descomprimir encima): ahí están los precios y fotos.
+- Si un kiosco está en otra PC, tiene que abrir `kiosco2.html` desde la misma carpeta (compartida en red), para leer el mismo `menu-datos.js`.
+
+### Stock compartido entre los dos kioscos (una sola vez por kiosco)
+
+Para que lo vendido en un kiosco descuente el stock del otro, cada kiosco guarda sus ventas en `ventas-A.js` / `ventas-B.js`, en la misma carpeta. Eso necesita permiso de Chrome, que se da una vez:
+
+1. Si hay stock cargado y el kiosco no está conectado, en su pantalla de inicio aparece un **aviso amarillo** "KIOSCO A SIN CONECTAR A LA CARPETA". Hacer clic en el aviso con el mouse (o apretar **Ctrl+Shift+F**).
+2. **ELEGIR CARPETA** → la carpeta del kiosco → **Ver archivos** / **Guardar cambios**.
+3. Si al reiniciar el kiosco el aviso dice "FALTA DAR PERMISO A LA CARPETA", hacer clic y elegir **"Permitir en cada visita"**.
+
+En el dashboard, arriba de la lista, se ve qué kioscos están conectados. Las ventas que un kiosco hizo antes de conectarse se comparten apenas se conecta.
+
+Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas.
+
 ## Menú y precios
 
-El menú está en [`src/menu.js`](src/menu.js), con la misma forma que va a editar el dashboard de administración:
+El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
 
 - **Burgers**: precio base (simple) y % de recargo para la doble y para la triple. El precio final se redondea a $100.
-- **Nuggets, acompañamientos y bebidas**: un solo precio.
+- **Nuggets, acompañamientos, bebidas y extras**: un solo precio.
+- **Salsas**: vienen en $0 (no tienen costo); se puede poner precio si algún día hace falta.
 - Todos los artículos tienen `available` (pausar por falta de stock) e `image` (foto; si no hay, se usa la ilustración).
 
 Los precios que todavía no tenemos están en **99999**, para cargarlos desde el dashboard.
+
+`menu-datos.js` no se sube a GitHub (está en `.gitignore`): es el menú del local.
 
 ## Estructura
 
 - `src/kiosk.js`: lógica pura del pedido (pantallas, cursor, carrito, reposo). Testeada.
 - `src/input.js`: mapeo de teclado y joystick.
-- `src/app.js`: dibuja cada pantalla.
-- `src/burger-art.js`: ilustraciones SVG de las burgers y el logo.
+- `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
+- `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
+- `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
+- `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).
 - `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
 - Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).

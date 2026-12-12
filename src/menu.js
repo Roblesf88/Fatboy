@@ -9,6 +9,8 @@
 //     image         ruta o URL de la foto; null = ilustración generada
 //   Productos de precio único (nuggets, acompañamientos, bebidas)
 //     price, available, image
+//   Todos pueden tener stock (unidades cargadas desde el dashboard) y
+//   stockSetAt (cuándo se cargó). Sin stock = sin límite.
 //
 // Valores que todavía no tenemos: 99999 (a cargar desde el dashboard).
 // Los recargos desconocidos quedan en 0 %, así simple/doble/triple muestran
@@ -130,19 +132,39 @@ export const MENU = {
     },
   ],
   sides: [
-    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
     { id: 'papas-spicy', name: 'Papas spicy', price: MISSING_PRICE, image: null, available: true },
     { id: 'papas', name: 'Papas sin picante', price: MISSING_PRICE, image: null, available: true },
     { id: 'boniato', name: 'Boniato', price: MISSING_PRICE, image: null, available: true },
     { id: 'aros-cebolla', name: 'Aros de cebolla', price: MISSING_PRICE, image: null, available: true },
+    // "Ninguno" va siempre al final.
+    { id: 'ninguno', name: 'Ninguno', price: 0, image: null, available: true },
   ],
   drinks: [
-    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
     { id: 'cola', name: 'Cola', price: MISSING_PRICE, image: null, available: true },
     { id: 'lima', name: 'Lima', price: MISSING_PRICE, image: null, available: true },
     { id: 'naranja', name: 'Naranja', price: MISSING_PRICE, image: null, available: true },
     { id: 'pomelo', name: 'Pomelo', price: MISSING_PRICE, image: null, available: true },
     { id: 'agua', name: 'Agua', price: MISSING_PRICE, image: null, available: true },
     { id: 'cerveza', name: 'Cerveza', price: MISSING_PRICE, image: null, available: true },
+    { id: 'ninguna', name: 'Ninguna', price: 0, image: null, available: true },
+  ],
+  // Salsas: van después del acompañamiento. Son sin cargo (precio 0, se
+  // puede cambiar desde el dashboard). Se elige una.
+  sauces: [
+    { id: 'barbacoa', name: 'Barbacoa', price: 0, image: null, available: true },
+    { id: 'cheddar', name: 'Cheddar', price: 0, image: null, available: true },
+    { id: 'alioli', name: 'Alioli', price: 0, image: null, available: true },
+    { id: 'ketchup', name: 'Ketchup', price: 0, image: null, available: true },
+    { id: 'mostaza', name: 'Mostaza', price: 0, image: null, available: true },
+    { id: 'sin-salsa', name: 'Sin salsa', price: 0, image: null, available: true },
+  ],
+  // Extras: último paso, se pueden elegir hasta 2 (MAX_EXTRAS en kiosk.js).
+  // Lista de ejemplo, a confirmar.
+  extras: [
+    { id: 'extra-bacon', name: 'Extra bacon', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-cheddar', name: 'Extra cheddar', price: MISSING_PRICE, image: null, available: true },
+    { id: 'extra-medallon', name: 'Medallón extra', price: MISSING_PRICE, image: null, available: true },
+    { id: 'huevo', name: 'Huevo frito', price: MISSING_PRICE, image: null, available: true },
+    { id: 'cebolla-caramelizada', name: 'Cebolla caramelizada', price: MISSING_PRICE, image: null, available: true },
   ],
 };

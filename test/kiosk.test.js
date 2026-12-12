@@ -42,37 +42,44 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
   s = press(s, 'confirm');
   assert.equal(s.screen, 'size');
   assert.deepEqual(optionsFor(s).map((o) => o.id), ['simple', 'doble', 'triple']);
-  s = press(s, 'down', 'confirm'); // doble
+  assert.equal(optionsFor(s)[s.cursor].id, 'doble', 'DOBLE viene marcada');
+  s = press(s, 'confirm'); // doble
   assert.equal(s.screen, 'side');
-  s = press(s, 'down', 'confirm'); // papas spicy
+  s = press(s, 'confirm'); // papas spicy ("Ninguno" está al final)
+  assert.equal(s.screen, 'sauce');
+  s = press(s, 'confirm'); // barbacoa
   assert.equal(s.screen, 'drink');
-  s = press(s, 'down', 'confirm'); // cola
+  s = press(s, 'confirm'); // cola
+  assert.equal(s.screen, 'extra');
+  assert.equal(optionsFor(s)[s.cursor].id, 'listo', 'arranca en SIN EXTRAS / LISTO');
+  s = press(s, 'confirm'); // sin extras
   assert.equal(s.screen, 'cart');
-  assert.deepEqual(s.cart, [{ burgerId: 'bacon', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' }]);
+  assert.deepEqual(s.cart, [{ burgerId: 'bacon', sizeId: 'doble', sideId: 'papas-spicy', sauceId: 'barbacoa', drinkId: 'cola' }]);
   assert.equal(cartTotal(s), 3 * MISSING_PRICE);
-  assert.equal(describeItem(MENU, s.cart[0]), 'Bacon Burger Doble + Papas spicy + Cola');
-  // El cursor del carrito arranca en "pagar".
-  assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
+  assert.equal(describeItem(MENU, s.cart[0]), 'Bacon Burger Doble + Papas spicy + salsa Barbacoa + Cola');
+  // El cursor del carrito arranca en "otra": para pagar hay que moverse.
+  assert.equal(optionsFor(s)[s.cursor].id, 'otra');
 });
 
 test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout', () => {
-  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(s.screen, 'cart');
-  s = press(s, 'left', 'confirm'); // otra
+  s = press(s, 'confirm'); // otra
   assert.equal(s.screen, 'select');
   assert.equal(s.cart.length, 1);
-  s = press(s, 'right', 'confirm', 'confirm', 'confirm', 'confirm'); // Classic simple
+  s = press(s, 'right', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm'); // Classic doble
   assert.equal(s.cart.length, 2);
   assert.equal(s.cart[1].burgerId, 'classic');
-  s = press(s, 'confirm'); // pagar
+  s = press(s, 'left', 'confirm'); // pagar
   assert.equal(s.screen, 'checkout');
   s = press(s, 'back');
   assert.equal(s.screen, 'cart');
+  assert.equal(optionsFor(s)[s.cursor].id, 'pagar', 'volviendo del pago queda en PAGAR');
 });
 
 test('"cancelar" vacía el pedido y vuelve al inicio', () => {
-  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'right', 'confirm');
+  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  s = press(s, 'right', 'confirm'); // cancelar
   assert.equal(s.screen, 'attract');
   assert.deepEqual(s.cart, []);
 });
@@ -101,7 +108,7 @@ test('acompañamiento o bebida sin stock no avanza', () => {
   const menu = clone(MENU);
   menu.sides.find((x) => x.id === 'boniato').available = false;
   let s = press(createState(menu), 'confirm', 'confirm', 'confirm'); // side
-  s = press(s, 'down', 'down', 'down', 'confirm'); // boniato
+  s = press(s, 'down', 'down', 'confirm'); // boniato
   assert.equal(s.screen, 'side');
   assert.match(s.message, /sin stock/);
 });
@@ -119,8 +126,12 @@ test('productos con un solo tamaño saltean la pantalla de tamaño', () => {
 });
 
 test('"volver" retrocede paso a paso', () => {
-  let s = press(createState(MENU), 'confirm', 'right', 'confirm', 'confirm', 'confirm');
+  let s = press(createState(MENU), 'confirm', 'right', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  assert.equal(s.screen, 'extra');
+  s = press(s, 'back');
   assert.equal(s.screen, 'drink');
+  s = press(s, 'back');
+  assert.equal(s.screen, 'sauce');
   s = press(s, 'back');
   assert.equal(s.screen, 'side');
   s = press(s, 'back');
@@ -133,21 +144,23 @@ test('"volver" retrocede paso a paso', () => {
 });
 
 test('volver desde la selección con carrito lleno va al carrito', () => {
-  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'left', 'confirm', 'back');
+  let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  s = press(s, 'confirm', 'back');
   assert.equal(s.screen, 'cart');
+  assert.equal(optionsFor(s)[s.cursor].id, 'pagar');
   assert.equal(s.cart.length, 1);
 });
 
 test('pagar sin ítems está deshabilitado', () => {
   const s = createState(MENU);
-  const cart = { ...s, screen: 'cart', cursor: 1 };
-  assert.equal(optionsFor(cart)[1].available, false);
+  const cart = { ...s, screen: 'cart', cursor: 0 };
+  assert.equal(optionsFor(cart)[0].id, 'pagar');
+  assert.equal(optionsFor(cart)[0].available, false);
   assert.equal(handleInput(cart, 'confirm', 1).screen, 'cart');
 });
 
 test('a los 30 segundos sin uso vuelve al inicio y descarta el pedido', () => {
-  let s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  let s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   const last = s.lastInputAt;
   assert.equal(tick(s, last + IDLE_TIMEOUT_MS - 1).screen, 'cart');
   const idle = tick(s, last + IDLE_TIMEOUT_MS);
@@ -202,7 +215,7 @@ test('todos los ítems del menú tienen precios válidos', () => {
 });
 
 function atCheckout() {
-  const s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  const s = press(createState(MENU, 0), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'left', 'confirm');
   assert.equal(s.screen, 'checkout');
   return s;
 }
@@ -243,4 +256,46 @@ test('número de pedido: letra + 3 dígitos, de 001 a 999 y vuelve a 001', () =>
   assert.equal(formatOrderNumber('A', nextOrderCounter(NaN)), 'A001');
   assert.equal(formatOrderNumber('B', nextOrderCounter(41)), 'B042');
   assert.equal(nextOrderCounter(999), 1);
+});
+
+test('tamaño: DOBLE marcada; flechas para simple o triple; al volver queda el elegido', async () => {
+  let s = press(createState(MENU), 'confirm', 'confirm');
+  assert.equal(s.screen, 'size');
+  assert.equal(optionsFor(s)[s.cursor].id, 'doble');
+  assert.equal(optionsFor(press(s, 'up'))[press(s, 'up').cursor].id, 'simple');
+  s = press(s, 'down', 'confirm'); // triple
+  assert.equal(s.draft.sizeId, 'triple');
+  s = press(s, 'back');
+  assert.equal(optionsFor(s)[s.cursor].id, 'triple');
+});
+
+test('extras: se marcan hasta 2, se desmarcan, y suman al precio', () => {
+  const menu = structuredClone(MENU);
+  menu.burgers[0].basePrice = 10000;
+  menu.burgers[0].upcharge = { doble: 0, triple: 0 };
+  menu.sides[0].price = 1000;
+  menu.drinks[0].price = 500;
+  menu.extras[0].price = 300;
+  menu.extras[1].price = 200;
+  let s = press(createState(menu), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
+  assert.equal(s.screen, 'extra');
+  assert.equal(optionsFor(s).at(-1).name, 'Sin extras');
+  s = press(s, 'down', 'confirm'); // extra bacon (da la vuelta desde LISTO)
+  s = press(s, 'down', 'confirm'); // extra cheddar
+  assert.deepEqual(s.draft.extraIds, ['extra-bacon', 'extra-cheddar']);
+  assert.equal(optionsFor(s).at(-1).name, 'Listo');
+  s = press(s, 'down', 'confirm'); // tercero: no se puede
+  assert.match(s.message, /Máximo 2/);
+  s = press(s, 'up', 'confirm'); // desmarca cheddar
+  assert.deepEqual(s.draft.extraIds, ['extra-bacon']);
+  s = press(s, 'up', 'up', 'confirm'); // listo (da la vuelta hacia arriba)
+  assert.equal(s.screen, 'cart');
+  assert.deepEqual(s.cart[0].extraIds, ['extra-bacon']);
+  assert.equal(itemPrice(menu, s.cart[0]), 10000 + 1000 + 0 + 500 + 300);
+  assert.match(describeItem(menu, s.cart[0]), /Extra bacon$/);
+});
+
+test('las salsas no tienen costo y "Sin salsa" va al final', () => {
+  assert.ok(MENU.sauces.every((x) => x.price === 0));
+  assert.equal(MENU.sauces.at(-1).id, 'sin-salsa');
 });

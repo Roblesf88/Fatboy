@@ -39,7 +39,7 @@ test('elegir algo agotado suena a error, cada vez', () => {
 
 test('finalizar el pedido toca la fanfarria', () => {
   let s = createState(MENU, 0);
-  for (const i of ['confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm']) s = handleInput(s, i, s.lastInputAt + 1);
+  for (const i of ['confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'confirm', 'left', 'confirm']) s = handleInput(s, i, s.lastInputAt + 1);
   assert.equal(s.screen, 'checkout');
   const [, snd] = step(s, 'confirm');
   assert.equal(snd, 'fanfare');

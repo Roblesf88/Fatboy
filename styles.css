@@ -103,7 +103,7 @@ html, body {
   text-shadow: 0.25rem 0.25rem 0 var(--pink);
 }
 .hud-logo { justify-self: end; }
-.hud-logo .logo { width: 5.5rem; height: auto; }
+.hud-logo .logo { width: 5.5rem; height: auto; display: block; }
 .timer {
   font-family: var(--font-display);
   font-size: 4.5rem;
@@ -423,3 +423,123 @@ html, body {
   .t-stamp { margin: 3mm auto 0; width: 60mm; height: 18mm; border: 1.5px dashed #000; display: flex; align-items: flex-end; justify-content: center; font-size: 7pt; letter-spacing: 2pt; padding-bottom: 1mm; }
   .t-foot { text-align: center; margin-top: 2mm; font-size: 8pt; }
 }
+
+/* ---------- configuración del kiosco (Ctrl+Shift+F) ---------- */
+.setup-banner {
+  position: absolute; left: 50%; bottom: 3.2rem; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-direction: column; gap: 0.3rem; align-items: center; max-width: 80%;
+  padding: 0.9rem 2rem; border: 0.25rem solid #000; border-radius: 0.6rem; cursor: pointer;
+  background: var(--yellow); color: #000; font-family: system-ui, 'Segoe UI', Arial, sans-serif; text-align: center;
+  box-shadow: 0 0 1.6rem rgba(255, 194, 26, 0.6);
+}
+.setup-banner b { font-family: var(--font-display); font-weight: 400; font-size: 1.9rem; letter-spacing: 0.08rem; }
+.setup-banner span { font-size: 1.05rem; font-weight: 600; }
+#setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0, 0, 0, 0.8); cursor: auto; }
+#setup * { cursor: auto; }
+#setup button { cursor: pointer; }
+.setup-card {
+  width: min(52rem, 90vw); padding: 2.5rem; background: #15151d; border: 0.3rem solid var(--cyan); border-radius: 1rem;
+  font-family: system-ui, 'Segoe UI', Arial, sans-serif; font-size: 1.3rem; line-height: 1.45;
+}
+.setup-card h2 { margin: 0 0 1rem; font-family: var(--font-display); font-weight: 400; font-size: 2.6rem; color: var(--yellow); }
+.setup-card p { margin: 0 0 1rem; }
+.setup-error { color: #ff4b4b; font-weight: 700; }
+.setup-hint { color: #a3a3b8; font-size: 1rem; }
+.setup-actions { display: flex; gap: 1rem; margin: 1.5rem 0; }
+.setup-actions button {
+  font-family: var(--font-display); font-size: 1.5rem; letter-spacing: 0.05em; padding: 0.8rem 1.6rem;
+  border-radius: 0.6rem; border: 0.15rem solid #2c2c3a; background: #1d1d28; color: #fff;
+}
+.setup-actions button.primary { background: var(--pink); border-color: var(--pink); }
+
+/* ---------- MODO 2 JUGADORES ---------- */
+
+.arena.versus { grid-template-columns: 27fr 46fr 27fr; gap: 1.6rem; padding-left: 1.6rem; padding-right: 1.6rem; }
+.arena.versus .fighter { padding: 1rem; gap: 0.4rem; }
+.arena.versus .fighter-art .burger-art,
+.arena.versus .fighter-art .item-photo { width: 13rem !important; }
+.arena.versus .fighter-name { font-size: 2.6rem; }
+.arena.versus .fighter-tagline { font-size: 1rem; }
+.arena.versus .stats { width: 92%; }
+.arena.versus .stat { grid-template-columns: 5.5rem 1fr; font-size: 0.85rem; }
+.arena.versus .cell .burger-art,
+.arena.versus .cell .item-photo { width: 5.2rem !important; }
+.arena.versus .cell-name { font-size: 1.2rem; }
+
+.player-tag {
+  position: absolute;
+  top: -1.1rem;
+  padding: 0 0.8rem;
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  color: #000;
+  border-radius: 0.3rem;
+  z-index: 2;
+}
+.fighter .player-tag { left: 1rem; }
+.fighter-2p .player-tag { left: auto; right: 1rem; }
+.step .player-tag { left: 1.4rem; }
+.p1-tag { background: var(--yellow); box-shadow: 0 0 0.8rem var(--yellow); }
+.p2-tag { background: var(--cyan); box-shadow: 0 0 0.8rem var(--cyan); }
+
+.cell.active-2p {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 0.3rem var(--cyan), 0 0 1.8rem var(--cyan);
+  transform: skewX(-6deg) scale(1.05);
+  z-index: 1;
+}
+.cell.active.active-2p { box-shadow: 0 0 0 0.3rem var(--yellow), 0 0 0 0.6rem var(--cyan), 0 0 1.8rem var(--pink); }
+.p2 {
+  position: absolute;
+  top: -0.9rem;
+  right: 0.6rem;
+  padding: 0 0.6rem;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: #000;
+  background: var(--cyan);
+  border-radius: 0.3rem;
+  z-index: 2;
+  box-shadow: 0 0 0.8rem var(--cyan);
+  animation: blink 0.8s steps(2, jump-none) infinite;
+}
+
+/* Subventanas: cada jugador en su mitad */
+.step-backdrop.half { right: auto; width: 50%; }
+.step-backdrop.half.right { left: 50%; right: 0; }
+.step-backdrop.half .step { position: relative; min-width: 0; width: 44vw; padding: 1.8rem 2rem 2rem; }
+.step-backdrop.half.right .step { box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--cyan); }
+.step-backdrop.half .step h2 { font-size: 2.6rem; }
+.step-backdrop.half .option { font-size: 1.5rem; padding: 0.55rem 1.2rem; }
+
+.toast.left { left: 25%; }
+.toast.right { left: 75%; background: #0a7fa8; box-shadow: 0 0 2rem var(--cyan); }
+
+/* Carrito compartido: no tapa la mitad del otro jugador */
+.cart-bar.open.shared { right: calc(50% + 1rem); box-shadow: 0 0 1.8rem rgba(63, 216, 255, 0.6); }
+
+.join-2p {
+  position: absolute;
+  right: 9.5rem;
+  top: 6.4rem;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0.15rem;
+  color: var(--cyan);
+  text-shadow: 0 0 0.6rem var(--cyan);
+  animation: blink 1.2s steps(2, jump-none) infinite;
+}
+
+/* ---------- EXTRAS (elección múltiple) ---------- */
+.option .check {
+  display: inline-grid; place-items: center; width: 2.2rem; height: 2.2rem; margin-right: 0.4rem;
+  border: 0.2rem solid #777; border-radius: 0.35rem; font-size: 1.6rem; color: #000; background: #111;
+}
+.option.selected .check { background: var(--green); border-color: var(--green); box-shadow: 0 0 0.8rem var(--green); }
+.option.selected:not(.active) { border-color: var(--green); }
+.options .option.done-row { justify-content: center; border-style: dashed; }
+.options .option.done-row .option-price { display: none; }
+.option.done-row .option-name { color: var(--yellow); }
+.option.done-row.active .option-name { color: #fff; }
+.options:not(.sizes) .option { justify-content: flex-start; }
+.options:not(.sizes) .option .option-price { margin-left: auto; }
