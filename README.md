@@ -94,6 +94,7 @@ Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mous
 
 Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los dos kioscos vuelven a leer ese archivo cada 10 segundos y aplican el menú nuevo **cuando están en la pantalla de inicio** (nunca en medio de un pedido). No hace falta reiniciarlos.
 
+- **Ventas** (pestaña amarilla): calendario del mes con lo vendido cada día. Al tocar un día (o HOY / AYER / ESTE MES, o un rango Desde/Hasta) muestra el total, la cantidad de pedidos, el promedio, cada kiosco y el **consolidado por artículo** (por ejemplo "20 Bacon Burger · 12 doble · 8 simple"). IMPRIMIR saca el consolidado en papel. Cada kiosco guarda sus pedidos en `pedidos-A-AAAA-MM.json` / `pedidos-B-…` en la carpeta (necesita estar conectado, ver abajo).
 - **REINICIAR NUMERACIÓN**: el próximo pedido de cada kiosco vuelve a salir A001 / B001.
 - **COPIAS** → "Descargar copia de seguridad" baja `menu-datos.js`; "Cargar una copia" lo restaura.
 - Al actualizar el kiosco con un ZIP nuevo, copiar `menu-datos.js` a la carpeta nueva (o descomprimir encima): ahí están los precios y fotos.

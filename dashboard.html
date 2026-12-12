@@ -200,6 +200,59 @@ img.logo { height: auto; border-radius: 50%; }
 .music input[type='range'] { width: 200px; accent-color: var(--cyan); }
 .music-vol { font-family: var(--font-display); font-size: 1.1rem; color: var(--yellow); min-width: 70px; }
 
+/* encabezado: logo de Organización Robles */
+.org-logo { height: 70px; width: auto; border-radius: 10px; display: block; }
+
+/* ---------- ventas ---------- */
+.sales-tab { margin-left: auto; }
+.tab.sales-tab.on { background: var(--yellow); border-color: var(--yellow); }
+.sales-controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
+.sales-controls .field input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); color-scheme: dark; }
+.sales-body { display: grid; grid-template-columns: 420px 1fr; gap: 20px; align-items: start; }
+.calendar { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 14px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cal-head h2 { font-size: 1.4rem; color: var(--yellow); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-wd { text-align: center; font-size: 0.7rem; font-weight: 800; color: var(--muted); padding: 4px 0; }
+.cal-day {
+  min-height: 54px; padding: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; cursor: pointer; font: inherit; text-align: left;
+}
+.cal-day b { font-size: 0.85rem; color: var(--ink); }
+.cal-day span { font-size: 0.66rem; font-weight: 800; color: var(--green); }
+.cal-day small { font-size: 0.6rem; }
+.cal-day.has { border-color: rgba(95, 211, 74, 0.5); }
+.cal-day.today b { color: var(--cyan); }
+.cal-day.on { background: rgba(255, 63, 164, 0.2); border-color: var(--pink); }
+.cal-day:hover { border-color: var(--cyan); }
+.cal-foot { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+.sales-report { display: flex; flex-direction: column; gap: 14px; }
+.sales-range { font-size: 1.6rem; color: var(--ink); }
+.sales-range::first-letter { text-transform: uppercase; }
+.sales-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.kpi { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; }
+.kpi span { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.08em; color: var(--muted); }
+.kpi b { font-family: var(--font-display); font-weight: 400; font-size: 2rem; color: var(--yellow); }
+.sales-kiosks { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.consolidated { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 10px; overflow: hidden; }
+.consolidated th { text-align: left; font-size: 0.75rem; letter-spacing: 0.06em; color: var(--muted); padding: 8px 12px; background: var(--panel-2); }
+.consolidated td { padding: 9px 12px; border-top: 1px solid var(--line); }
+.consolidated td small { display: block; color: var(--muted); font-size: 0.78rem; }
+.consolidated .qty { font-family: var(--font-display); font-size: 1.5rem; color: var(--cyan); width: 70px; }
+.consolidated .r { text-align: right; white-space: nowrap; }
+
+@media (max-width: 900px) { .sales-body { grid-template-columns: 1fr; } }
+
+/* Imprimir el consolidado (cierre del día) */
+@media print {
+  body { background: #fff; color: #000; }
+  .top, .tabs, .bar, .kiosks, .music, .notice, .tools, .sales-controls, .calendar { display: none !important; }
+  .sales-body { display: block; }
+  .sales-range, .kpi b, .consolidated .qty { color: #000; }
+  .kpi, .consolidated, .consolidated th { background: #fff; border-color: #999; }
+  .consolidated td { border-color: #ccc; }
+}
+
 </style>
   </head>
   <body>
@@ -1296,6 +1349,112 @@ function assignOrderNumber(state, number) {
   return { ...state, order: { ...state.order, number } };
 }
 
+// ---- src/sales.js ----
+// Registro de ventas por fecha.
+//
+// Cada kiosco guarda sus pedidos del mes en `pedidos-A-2026-12.json` (o B),
+// en la carpeta del kiosco, con el mismo permiso que usa para el stock. El
+// dashboard lee esos archivos y arma el calendario de ventas.
+//
+// Ojo: son los pedidos hechos en el kiosco. Se cobran en la caja, así que
+// esto no confirma que cada uno se haya pagado.
+
+
+
+const pad = (n) => String(n).padStart(2, '0');
+
+/** "2026-12" del mes de una fecha (hora local de la PC). */
+function monthKey(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+}
+
+/** "2026-12-12" (hora local de la PC). */
+function dayKey(date) {
+  const d = new Date(date);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+const ordersFile = (letter, month) => `pedidos-${letter}-${month}.json`;
+const ORDERS_FILE_RE = /^pedidos-([A-Z])-(\d{4}-\d{2})\.json$/;
+
+/** Pedido tal como se guarda: con nombres y precios del momento de la venta. */
+function makeOrderRecord(menu, order, letter, at = new Date()) {
+  const items = order.items.map((item) => {
+    const burger = menu.burgers.find((b) => b.id === item.burgerId);
+    const size = SIZES.find((s) => s.id === item.sizeId);
+    const side = menu.sides.find((s) => s.id === item.sideId);
+    const drink = menu.drinks.find((d) => d.id === item.drinkId);
+    const part = (thing) => (thing && !/^ningun/.test(thing.id) ? { id: thing.id, name: thing.name, price: thing.price } : null);
+    return {
+      burger: burger
+        ? {
+            id: burger.id,
+            name: burger.name,
+            size: size && size.id !== 'unica' ? size.name : null,
+            price: burgerPrice(burger, item.sizeId),
+          }
+        : null,
+      side: part(side),
+      drink: part(drink),
+    };
+  });
+  return { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
+}
+
+function serializeOrders(orders) {
+  return JSON.stringify({ version: 1, orders });
+}
+
+function parseOrdersFile(text) {
+  try {
+    const data = JSON.parse(text);
+    return Array.isArray(data?.orders) ? data.orders.filter((o) => o && typeof o.at === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resumen de ventas entre dos días (incluidos), "AAAA-MM-DD".
+ * { total, count, average, byKiosk: {A: {total,count}}, byDay: {dia: {total,count}},
+ *   items: [{kind, name, qty, total, sizes: {Doble: 3}}] }  // consolidado por artículo
+ */
+function summarize(orders, fromDay, toDay) {
+  const out = { total: 0, count: 0, average: 0, byKiosk: {}, byDay: {}, items: [] };
+  const items = new Map();
+  const addItem = (kind, part) => {
+    if (!part) return;
+    const key = `${kind}:${part.name}`;
+    const row = items.get(key) ?? { kind, name: part.name, qty: 0, total: 0, sizes: {} };
+    row.qty += 1;
+    row.total += Number(part.price) || 0;
+    if (part.size) row.sizes[part.size] = (row.sizes[part.size] ?? 0) + 1;
+    items.set(key, row);
+  };
+  for (const o of orders) {
+    const day = dayKey(o.at);
+    if (day < fromDay || day > toDay) continue;
+    const total = Number(o.total) || 0;
+    out.total += total;
+    out.count += 1;
+    const k = (out.byKiosk[o.kiosk] ??= { total: 0, count: 0 });
+    k.total += total;
+    k.count += 1;
+    const d = (out.byDay[day] ??= { total: 0, count: 0 });
+    d.total += total;
+    d.count += 1;
+    for (const it of o.items ?? []) {
+      addItem('burger', it.burger);
+      addItem('side', it.side);
+      addItem('drink', it.drink);
+    }
+  }
+  out.average = out.count ? Math.round(out.total / out.count) : 0;
+  out.items = [...items.values()].sort((a, b) => b.qty - a.qty || b.total - a.total);
+  return out;
+}
+
 // ---- src/burger-art.js ----
 // Ilustraciones SVG generadas: el "retrato" de cada burger-personaje y el logo.
 // Cuando haya fotos reales, se puede agregar `image` al ítem del menú y
@@ -1359,6 +1518,7 @@ function logoSvg(size = 320) {
 
 
 
+
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
 const LOCK_AFTER_MS = 5 * 60_000;
@@ -1371,6 +1531,8 @@ const TABS = [
   { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
 ];
 const canUseFolder = typeof window.showDirectoryPicker === 'function';
+// Logo de Organización Robles (encabezado del dashboard).
+const ORG_LOGO_SRC = 'data:image/webp;base64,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';
 
 const ui = {
   screen: 'pin', // pin | create-pin | folder | editor
@@ -1390,6 +1552,10 @@ const ui = {
   orderReset: null, // fecha del último "reiniciar numeración"
   sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
   notice: '',
+  orders: [], // pedidos de todos los kioscos (pedidos-X-AAAA-MM.json)
+  salesMonth: monthKey(new Date()), // mes que muestra el calendario
+  salesFrom: dayKey(new Date()),
+  salesTo: dayKey(new Date()),
 };
 
 const esc = (s) =>
@@ -1593,6 +1759,13 @@ function leftText(cat, item) {
 
 setInterval(async () => {
   if (ui.screen !== 'editor' || !ui.dir) return;
+  if (ui.tab === 'ventas') {
+    const before = ui.orders.length;
+    await readOrders();
+    // No redibuja mientras se elige una fecha.
+    if (ui.orders.length !== before && !root.contains(document.activeElement?.closest?.('[data-sales]'))) renderEditor();
+    return;
+  }
   await readSales();
   for (const card of root.querySelectorAll('[data-idx]')) {
     const item = list()[Number(card.dataset.idx)];
@@ -1993,17 +2166,19 @@ function itemCard(item, idx, cat) {
 
 function renderEditor() {
   root.dataset.screen = 'editor';
+  const sales = ui.tab === 'ventas';
   const tab = TABS.find((t) => t.id === ui.tab);
-  const items = list();
-  const tabs = TABS.map(
-    (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
-  ).join('');
+  const items = sales ? [] : list();
+  const tabs =
+    TABS.map(
+      (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
+    ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>`;
   const folder = canUseFolder
     ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
     : `<span class="warn-text small">Este navegador no puede guardar solo en la carpeta: usá Chrome. Mientras tanto, descargá el menú y copialo a mano.</span>`;
   root.innerHTML = `
     <header class="top">
-      <div class="brand">${logoSvg(70)}<div><h1>DASHBOARD</h1><span class="muted small">Precios, stock y fotos del kiosco</span></div></div>
+      <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
@@ -2027,10 +2202,142 @@ function renderEditor() {
       <span class="muted small">Calma en el inicio, aventura mientras compran.</span>
     </div>
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
-    <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
+    ${
+      sales
+        ? renderSales()
+        : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
-    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`;
+    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`
+    }`;
   renderStatus();
+}
+
+// ---------- ventas ----------
+
+// Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+async function readOrders() {
+  if (!ui.dir?.values) return;
+  const orders = [];
+  try {
+    for await (const handle of ui.dir.values()) {
+      if (handle.kind !== 'file' || !ORDERS_FILE_RE.test(handle.name)) continue;
+      orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
+    }
+    ui.orders = orders;
+  } catch {}
+}
+
+const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  return monthKey(new Date(y, m - 1 + delta, 1));
+}
+
+function formatDay(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function renderCalendar() {
+  const [y, m] = ui.salesMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const days = new Date(y, m, 0).getDate();
+  const offset = (first.getDay() + 6) % 7; // lunes primero
+  const month = summarize(ui.orders, `${ui.salesMonth}-01`, `${ui.salesMonth}-31`);
+  const today = dayKey(new Date());
+  const cells = [];
+  for (let i = 0; i < offset; i++) cells.push('<span class="cal-empty"></span>');
+  for (let d = 1; d <= days; d++) {
+    const day = `${ui.salesMonth}-${String(d).padStart(2, '0')}`;
+    const info = month.byDay[day];
+    const classes = ['cal-day'];
+    if (day >= ui.salesFrom && day <= ui.salesTo) classes.push('on');
+    if (day === today) classes.push('today');
+    if (info) classes.push('has');
+    cells.push(`
+      <button class="${classes.join(' ')}" data-action="sales-day" data-day="${day}">
+        <b>${d}</b>
+        ${info ? `<span>${formatPrice(info.total)}</span><small>${info.count} ped.</small>` : ''}
+      </button>`);
+  }
+  return `
+    <div class="calendar">
+      <div class="cal-head">
+        <button class="icon" data-action="sales-month" data-delta="-1" title="Mes anterior">◀</button>
+        <h2>${MONTHS[m - 1].toUpperCase()} ${y}</h2>
+        <button class="icon" data-action="sales-month" data-delta="1" title="Mes siguiente">▶</button>
+      </div>
+      <div class="cal-grid">${WEEKDAYS.map((w) => `<span class="cal-wd">${w}</span>`).join('')}${cells.join('')}</div>
+      <div class="cal-foot">Total del mes: <b>${formatPrice(month.total)}</b> · ${month.count} pedidos</div>
+    </div>`;
+}
+
+function itemsTable(rows, title) {
+  if (rows.length === 0) return '';
+  const body = rows
+    .map((r) => {
+      const sizes = Object.entries(r.sizes)
+        .map(([size, n]) => `${n} ${size.toLowerCase()}`)
+        .join(' · ');
+      return `<tr><td class="qty">${r.qty}</td><td>${esc(r.name)}${sizes ? `<small>${esc(sizes)}</small>` : ''}</td><td class="r">${formatPrice(r.total)}</td></tr>`;
+    })
+    .join('');
+  return `
+    <table class="consolidated">
+      <thead><tr><th>Cant.</th><th>${title}</th><th class="r">Total</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+}
+
+function renderSales() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para ver las ventas, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const sum = summarize(ui.orders, ui.salesFrom, ui.salesTo);
+  const range = ui.salesFrom === ui.salesTo ? formatDay(ui.salesFrom) : `del ${formatDay(ui.salesFrom)} al ${formatDay(ui.salesTo)}`;
+  const kiosks = Object.entries(sum.byKiosk)
+    .sort()
+    .map(([k, v]) => `<span>Kiosco ${esc(k)}: <b>${formatPrice(v.total)}</b> · ${v.count} ped.</span>`)
+    .join('');
+  const of = (kind) => sum.items.filter((i) => i.kind === kind);
+  const empty = sum.count === 0 ? '<p class="muted">No hay pedidos en esas fechas.</p>' : '';
+  return `
+    <section class="sales">
+      <div class="sales-controls">
+        <button class="btn ghost" data-action="sales-quick" data-q="hoy">HOY</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="ayer">AYER</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="mes">ESTE MES</button>
+        <label class="field"><span>Desde</span><input type="date" data-sales="from" value="${ui.salesFrom}"></label>
+        <label class="field"><span>Hasta</span><input type="date" data-sales="to" value="${ui.salesTo}"></label>
+        <button class="btn ghost" data-action="sales-print">IMPRIMIR</button>
+      </div>
+      <div class="sales-body">
+        ${renderCalendar()}
+        <div class="sales-report">
+          <h2 class="sales-range">${esc(range)}</h2>
+          <div class="sales-cards">
+            <div class="kpi"><span>VENDIDO</span><b>${formatPrice(sum.total)}</b></div>
+            <div class="kpi"><span>PEDIDOS</span><b>${sum.count}</b></div>
+            <div class="kpi"><span>PROMEDIO</span><b>${formatPrice(sum.average)}</b></div>
+          </div>
+          ${kiosks ? `<div class="sales-kiosks">${kiosks}</div>` : ''}
+          ${empty}
+          ${itemsTable(of('burger'), 'Burgers')}
+          ${itemsTable(of('side'), 'Acompañamientos')}
+          ${itemsTable(of('drink'), 'Bebidas')}
+          <p class="muted small">Son los pedidos hechos en los kioscos conectados a la carpeta. Se cobran en la caja, así que un pedido que no se pagó también figura acá.</p>
+        </div>
+      </div>
+    </section>`;
+}
+
+function setSalesRange(from, to) {
+  ui.salesFrom = from <= to ? from : to;
+  ui.salesTo = from <= to ? to : from;
+  ui.salesMonth = ui.salesFrom.slice(0, 7);
+  renderEditor();
 }
 
 // ---------- eventos ----------
@@ -2074,7 +2381,27 @@ root.addEventListener('click', (e) => {
     }
     case 'tab':
       ui.tab = btn.dataset.tab;
+      renderEditor();
+      if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
+      return;
+    case 'sales-day':
+      return setSalesRange(btn.dataset.day, btn.dataset.day);
+    case 'sales-month': {
+      ui.salesMonth = shiftMonth(ui.salesMonth, Number(btn.dataset.delta));
       return renderEditor();
+    }
+    case 'sales-quick': {
+      const now = new Date();
+      if (btn.dataset.q === 'hoy') return setSalesRange(dayKey(now), dayKey(now));
+      if (btn.dataset.q === 'ayer') {
+        const y = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+        return setSalesRange(y, y);
+      }
+      const month = monthKey(now);
+      return setSalesRange(`${month}-01`, dayKey(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+    }
+    case 'sales-print':
+      return window.print();
     case 'add':
       return addItem();
     case 'reset-numbering':
@@ -2162,6 +2489,10 @@ root.addEventListener('focusout', (e) => {
 });
 
 root.addEventListener('change', async (e) => {
+  const salesField = e.target.dataset.sales;
+  if (salesField && e.target.value) {
+    return setSalesRange(salesField === 'from' ? e.target.value : ui.salesFrom, salesField === 'to' ? e.target.value : ui.salesTo);
+  }
   if (e.target.dataset.action === 'restore' && e.target.files[0]) return loadFromFile(e.target.files[0]);
   if (e.target.dataset.field !== 'image' || !e.target.files[0]) return;
   const target = cardItem(e.target);

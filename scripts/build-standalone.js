@@ -19,8 +19,8 @@ export const KIOSKS = [
 ];
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
-const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/burger-art.js', 'src/dashboard.js'];
+const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/app.js'];
+const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/burger-art.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
 
 function stripModuleSyntax(source) {
@@ -35,11 +35,13 @@ function inline({ template, stylesheet, entry, modules, preamble }) {
     "url('assets/fonts/Anton-Regular.ttf')",
     `url(data:font/ttf;base64,${font})`,
   );
-  const logo = readFileSync(join(ROOT, 'assets/logo-fatboy.webp')).toString('base64');
-  const js = modules
-    .map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`)
-    .join('\n')
-    .replace("'assets/logo-fatboy.webp'", () => `'data:image/webp;base64,${logo}'`);
+  // Imágenes de assets/ que usa el código: van adentro del HTML.
+  const inlineImage = (code, file) =>
+    code.replace(`'${file}'`, () => `'data:image/webp;base64,${readFileSync(join(ROOT, file)).toString('base64')}'`);
+  const js = ['assets/logo-fatboy.webp', 'assets/organizacion-robles.webp'].reduce(
+    inlineImage,
+    modules.map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`).join('\n'),
+  );
   const html = readFileSync(join(ROOT, template), 'utf8')
     .replace(`<link rel="stylesheet" href="${stylesheet}" />`, () => `<style>\n${css}\n</style>`)
     .replace(`<script type="module" src="${entry}"></script>`, () => `<script>\n${preamble}(() => {\n'use strict';\n${js}\n})();\n</script>`);

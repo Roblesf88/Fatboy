@@ -2,6 +2,7 @@
 
 import { createSoundPlayer, soundFor } from './sound.js';
 import { createMusicPlayer, trackFor } from './music.js';
+import { makeOrderRecord, monthKey, ordersFile, serializeOrders, parseOrdersFile } from './sales.js';
 import { MENU, SIZES } from './menu.js';
 import {
   createState,
@@ -180,7 +181,7 @@ function renderFighter(active, player) {
 // Aviso bien visible (solo en la pantalla de inicio) cuando hay stock cargado
 // y este kiosco no puede compartir sus ventas. Se toca con el mouse.
 function renderSetupBanner() {
-  if (!stockInUse() || dirStatus === 'ok') return '';
+  if (dirStatus === 'ok') return '';
   const text =
     dirStatus === 'prompt'
       ? `KIOSCO ${esc(KIOSK_LETTER)}: FALTA DAR PERMISO A LA CARPETA`
@@ -188,7 +189,7 @@ function renderSetupBanner() {
   return `
       <button class="setup-banner" data-setup="${dirStatus === 'prompt' ? 'grant' : 'open'}">
         <b>⚠ ${text}</b>
-        <span>El stock de este kiosco no se comparte con el otro kiosco ni con el dashboard. Hacé clic acá con el mouse para conectarlo.</span>
+        <span>Las ventas y el stock de este kiosco no llegan al dashboard ni al otro kiosco. Hacé clic acá con el mouse para conectarlo.</span>
       </button>`;
 }
 
@@ -411,6 +412,7 @@ function update(next) {
   if (next.screen === 'done' && next.order && !next.order.number) {
     next = assignOrderNumber(next, takeOrderNumber());
     registerSale(next.order.items, next.menu);
+    recordOrder(next.order, next.menu);
     state = next;
     render();
     printOrder(next.order);
@@ -557,15 +559,77 @@ function hasStock(menu, item) {
   );
 }
 
+// ---------- registro de ventas por fecha (ver sales.js) ----------
+// Cada pedido queda en esta PC (por mes) y en pedidos-X-AAAA-MM.json en la
+// carpeta, para el calendario de ventas del dashboard.
+
+const ORDERS_KEY = `fatboy.pedidos.${KIOSK_LETTER}.`;
+const KEEP_MONTHS = 3;
+
+function storedMonths() {
+  const months = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key?.startsWith(ORDERS_KEY)) months.push(key.slice(ORDERS_KEY.length));
+    }
+  } catch {}
+  return months.sort();
+}
+
+function storedOrders(month) {
+  try {
+    const list = JSON.parse(localStorage.getItem(ORDERS_KEY + month));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordOrder(order, menu) {
+  const rec = makeOrderRecord(menu, order, KIOSK_LETTER);
+  const month = monthKey(rec.at);
+  try {
+    localStorage.setItem(ORDERS_KEY + month, JSON.stringify([...storedOrders(month), rec]));
+    // Los meses viejos ya están en la carpeta: en esta PC se guardan los últimos.
+    const months = storedMonths();
+    if (dirStatus === 'ok') months.slice(0, -KEEP_MONTHS).forEach((m) => localStorage.removeItem(ORDERS_KEY + m));
+  } catch {}
+  writeSales();
+}
+
+async function writeText(name, text) {
+  const handle = await salesDir.getFileHandle(name, { create: true });
+  const out = await handle.createWritable();
+  await out.write(text);
+  await out.close();
+}
+
+// Junta lo que ya hay en el archivo con lo de esta PC, así nunca se pisan
+// pedidos (por ejemplo si se borró el navegador).
+async function writeOrders(month) {
+  let saved = [];
+  try {
+    saved = parseOrdersFile(await (await (await salesDir.getFileHandle(ordersFile(KIOSK_LETTER, month))).getFile()).text());
+  } catch {}
+  const seen = new Set();
+  const all = [...saved, ...storedOrders(month)].filter((o) => {
+    const id = `${o.number}|${o.at}`;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  all.sort((a, b) => (a.at < b.at ? -1 : 1));
+  await writeText(ordersFile(KIOSK_LETTER, month), serializeOrders(all));
+}
+
 let writing = Promise.resolve();
 function writeSales() {
   if (dirStatus !== 'ok') return writing;
   writing = writing.then(async () => {
     try {
-      const handle = await salesDir.getFileHandle(salesFile(KIOSK_LETTER), { create: true });
-      const out = await handle.createWritable();
-      await out.write(serializeSales(KIOSK_LETTER, ownSales));
-      await out.close();
+      await writeText(salesFile(KIOSK_LETTER), serializeSales(KIOSK_LETTER, ownSales));
+      for (const month of storedMonths()) await writeOrders(month);
     } catch {
       dirStatus = 'error';
     }
@@ -637,10 +701,6 @@ async function grantSalesFolder() {
 // ---------- configuración del kiosco (Ctrl+Shift+F) ----------
 
 
-function stockInUse() {
-  return [...baseMenu.burgers, ...baseMenu.sides, ...baseMenu.drinks].some((i) => i.stock != null);
-}
-
 function renderSetup() {
   let panel = document.getElementById('setup');
   if (!setupOpen) {
@@ -653,7 +713,7 @@ function renderSetup() {
     document.body.appendChild(panel);
   }
   const status = {
-    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas con stock se comparten con el otro kiosco y el dashboard.`,
+    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas y el stock se comparten con el otro kiosco y el dashboard.`,
     prompt: `Chrome necesita permiso para la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Tocá PERMITIR y elegí <b>"Permitir en cada visita"</b>.`,
     error: 'No se pudo escribir en la carpeta. Elegila de nuevo.',
     none: 'Elegí la carpeta donde están kiosco.html y kiosco2.html (la misma del dashboard).',

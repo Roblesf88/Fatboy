@@ -12,6 +12,7 @@ import { MENU, MISSING_PRICE } from './menu.js';
 import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, readSettings, cleanPrice, cleanPercent, cleanStock, slugify, DEFAULT_STATS } from './menu-store.js';
 import { KIOSK_LETTERS, salesFile, parseSalesFile, stockLeft } from './stock.js';
 import { DEFAULT_MUSIC, cleanMusic } from './music.js';
+import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
@@ -27,6 +28,8 @@ const TABS = [
   { id: 'drinks', name: 'Bebidas', add: 'Agregar bebida', newName: 'Nueva bebida' },
 ];
 const canUseFolder = typeof window.showDirectoryPicker === 'function';
+// Logo de Organización Robles (encabezado del dashboard).
+const ORG_LOGO_SRC = 'assets/organizacion-robles.webp';
 
 const ui = {
   screen: 'pin', // pin | create-pin | folder | editor
@@ -46,6 +49,10 @@ const ui = {
   orderReset: null, // fecha del último "reiniciar numeración"
   sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
   notice: '',
+  orders: [], // pedidos de todos los kioscos (pedidos-X-AAAA-MM.json)
+  salesMonth: monthKey(new Date()), // mes que muestra el calendario
+  salesFrom: dayKey(new Date()),
+  salesTo: dayKey(new Date()),
 };
 
 const esc = (s) =>
@@ -249,6 +256,13 @@ function leftText(cat, item) {
 
 setInterval(async () => {
   if (ui.screen !== 'editor' || !ui.dir) return;
+  if (ui.tab === 'ventas') {
+    const before = ui.orders.length;
+    await readOrders();
+    // No redibuja mientras se elige una fecha.
+    if (ui.orders.length !== before && !root.contains(document.activeElement?.closest?.('[data-sales]'))) renderEditor();
+    return;
+  }
   await readSales();
   for (const card of root.querySelectorAll('[data-idx]')) {
     const item = list()[Number(card.dataset.idx)];
@@ -649,17 +663,19 @@ function itemCard(item, idx, cat) {
 
 function renderEditor() {
   root.dataset.screen = 'editor';
+  const sales = ui.tab === 'ventas';
   const tab = TABS.find((t) => t.id === ui.tab);
-  const items = list();
-  const tabs = TABS.map(
-    (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
-  ).join('');
+  const items = sales ? [] : list();
+  const tabs =
+    TABS.map(
+      (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
+    ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>`;
   const folder = canUseFolder
     ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
     : `<span class="warn-text small">Este navegador no puede guardar solo en la carpeta: usá Chrome. Mientras tanto, descargá el menú y copialo a mano.</span>`;
   root.innerHTML = `
     <header class="top">
-      <div class="brand">${logoSvg(70)}<div><h1>DASHBOARD</h1><span class="muted small">Precios, stock y fotos del kiosco</span></div></div>
+      <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
@@ -683,10 +699,142 @@ function renderEditor() {
       <span class="muted small">Calma en el inicio, aventura mientras compran.</span>
     </div>
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
-    <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
+    ${
+      sales
+        ? renderSales()
+        : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
-    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`;
+    <p class="muted small foot">Precio vacío = 99999 (aparece así en el kiosco hasta que lo cargues). Doble y triple se redondean a $100.</p>`
+    }`;
   renderStatus();
+}
+
+// ---------- ventas ----------
+
+// Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+async function readOrders() {
+  if (!ui.dir?.values) return;
+  const orders = [];
+  try {
+    for await (const handle of ui.dir.values()) {
+      if (handle.kind !== 'file' || !ORDERS_FILE_RE.test(handle.name)) continue;
+      orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
+    }
+    ui.orders = orders;
+  } catch {}
+}
+
+const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
+const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+function shiftMonth(month, delta) {
+  const [y, m] = month.split('-').map(Number);
+  return monthKey(new Date(y, m - 1 + delta, 1));
+}
+
+function formatDay(day) {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
+}
+
+function renderCalendar() {
+  const [y, m] = ui.salesMonth.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const days = new Date(y, m, 0).getDate();
+  const offset = (first.getDay() + 6) % 7; // lunes primero
+  const month = summarize(ui.orders, `${ui.salesMonth}-01`, `${ui.salesMonth}-31`);
+  const today = dayKey(new Date());
+  const cells = [];
+  for (let i = 0; i < offset; i++) cells.push('<span class="cal-empty"></span>');
+  for (let d = 1; d <= days; d++) {
+    const day = `${ui.salesMonth}-${String(d).padStart(2, '0')}`;
+    const info = month.byDay[day];
+    const classes = ['cal-day'];
+    if (day >= ui.salesFrom && day <= ui.salesTo) classes.push('on');
+    if (day === today) classes.push('today');
+    if (info) classes.push('has');
+    cells.push(`
+      <button class="${classes.join(' ')}" data-action="sales-day" data-day="${day}">
+        <b>${d}</b>
+        ${info ? `<span>${formatPrice(info.total)}</span><small>${info.count} ped.</small>` : ''}
+      </button>`);
+  }
+  return `
+    <div class="calendar">
+      <div class="cal-head">
+        <button class="icon" data-action="sales-month" data-delta="-1" title="Mes anterior">◀</button>
+        <h2>${MONTHS[m - 1].toUpperCase()} ${y}</h2>
+        <button class="icon" data-action="sales-month" data-delta="1" title="Mes siguiente">▶</button>
+      </div>
+      <div class="cal-grid">${WEEKDAYS.map((w) => `<span class="cal-wd">${w}</span>`).join('')}${cells.join('')}</div>
+      <div class="cal-foot">Total del mes: <b>${formatPrice(month.total)}</b> · ${month.count} pedidos</div>
+    </div>`;
+}
+
+function itemsTable(rows, title) {
+  if (rows.length === 0) return '';
+  const body = rows
+    .map((r) => {
+      const sizes = Object.entries(r.sizes)
+        .map(([size, n]) => `${n} ${size.toLowerCase()}`)
+        .join(' · ');
+      return `<tr><td class="qty">${r.qty}</td><td>${esc(r.name)}${sizes ? `<small>${esc(sizes)}</small>` : ''}</td><td class="r">${formatPrice(r.total)}</td></tr>`;
+    })
+    .join('');
+  return `
+    <table class="consolidated">
+      <thead><tr><th>Cant.</th><th>${title}</th><th class="r">Total</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table>`;
+}
+
+function renderSales() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para ver las ventas, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const sum = summarize(ui.orders, ui.salesFrom, ui.salesTo);
+  const range = ui.salesFrom === ui.salesTo ? formatDay(ui.salesFrom) : `del ${formatDay(ui.salesFrom)} al ${formatDay(ui.salesTo)}`;
+  const kiosks = Object.entries(sum.byKiosk)
+    .sort()
+    .map(([k, v]) => `<span>Kiosco ${esc(k)}: <b>${formatPrice(v.total)}</b> · ${v.count} ped.</span>`)
+    .join('');
+  const of = (kind) => sum.items.filter((i) => i.kind === kind);
+  const empty = sum.count === 0 ? '<p class="muted">No hay pedidos en esas fechas.</p>' : '';
+  return `
+    <section class="sales">
+      <div class="sales-controls">
+        <button class="btn ghost" data-action="sales-quick" data-q="hoy">HOY</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="ayer">AYER</button>
+        <button class="btn ghost" data-action="sales-quick" data-q="mes">ESTE MES</button>
+        <label class="field"><span>Desde</span><input type="date" data-sales="from" value="${ui.salesFrom}"></label>
+        <label class="field"><span>Hasta</span><input type="date" data-sales="to" value="${ui.salesTo}"></label>
+        <button class="btn ghost" data-action="sales-print">IMPRIMIR</button>
+      </div>
+      <div class="sales-body">
+        ${renderCalendar()}
+        <div class="sales-report">
+          <h2 class="sales-range">${esc(range)}</h2>
+          <div class="sales-cards">
+            <div class="kpi"><span>VENDIDO</span><b>${formatPrice(sum.total)}</b></div>
+            <div class="kpi"><span>PEDIDOS</span><b>${sum.count}</b></div>
+            <div class="kpi"><span>PROMEDIO</span><b>${formatPrice(sum.average)}</b></div>
+          </div>
+          ${kiosks ? `<div class="sales-kiosks">${kiosks}</div>` : ''}
+          ${empty}
+          ${itemsTable(of('burger'), 'Burgers')}
+          ${itemsTable(of('side'), 'Acompañamientos')}
+          ${itemsTable(of('drink'), 'Bebidas')}
+          <p class="muted small">Son los pedidos hechos en los kioscos conectados a la carpeta. Se cobran en la caja, así que un pedido que no se pagó también figura acá.</p>
+        </div>
+      </div>
+    </section>`;
+}
+
+function setSalesRange(from, to) {
+  ui.salesFrom = from <= to ? from : to;
+  ui.salesTo = from <= to ? to : from;
+  ui.salesMonth = ui.salesFrom.slice(0, 7);
+  renderEditor();
 }
 
 // ---------- eventos ----------
@@ -730,7 +878,27 @@ root.addEventListener('click', (e) => {
     }
     case 'tab':
       ui.tab = btn.dataset.tab;
+      renderEditor();
+      if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
+      return;
+    case 'sales-day':
+      return setSalesRange(btn.dataset.day, btn.dataset.day);
+    case 'sales-month': {
+      ui.salesMonth = shiftMonth(ui.salesMonth, Number(btn.dataset.delta));
       return renderEditor();
+    }
+    case 'sales-quick': {
+      const now = new Date();
+      if (btn.dataset.q === 'hoy') return setSalesRange(dayKey(now), dayKey(now));
+      if (btn.dataset.q === 'ayer') {
+        const y = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+        return setSalesRange(y, y);
+      }
+      const month = monthKey(now);
+      return setSalesRange(`${month}-01`, dayKey(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+    }
+    case 'sales-print':
+      return window.print();
     case 'add':
       return addItem();
     case 'reset-numbering':
@@ -818,6 +986,10 @@ root.addEventListener('focusout', (e) => {
 });
 
 root.addEventListener('change', async (e) => {
+  const salesField = e.target.dataset.sales;
+  if (salesField && e.target.value) {
+    return setSalesRange(salesField === 'from' ? e.target.value : ui.salesFrom, salesField === 'to' ? e.target.value : ui.salesTo);
+  }
   if (e.target.dataset.action === 'restore' && e.target.files[0]) return loadFromFile(e.target.files[0]);
   if (e.target.dataset.field !== 'image' || !e.target.files[0]) return;
   const target = cardItem(e.target);

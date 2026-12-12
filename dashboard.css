@@ -191,3 +191,56 @@ img.logo { height: auto; border-radius: 50%; }
 .music-toggle input { width: 18px; height: 18px; accent-color: var(--pink); }
 .music input[type='range'] { width: 200px; accent-color: var(--cyan); }
 .music-vol { font-family: var(--font-display); font-size: 1.1rem; color: var(--yellow); min-width: 70px; }
+
+/* encabezado: logo de Organización Robles */
+.org-logo { height: 70px; width: auto; border-radius: 10px; display: block; }
+
+/* ---------- ventas ---------- */
+.sales-tab { margin-left: auto; }
+.tab.sales-tab.on { background: var(--yellow); border-color: var(--yellow); }
+.sales-controls { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 16px; }
+.sales-controls .field input { font: inherit; padding: 8px 10px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); color-scheme: dark; }
+.sales-body { display: grid; grid-template-columns: 420px 1fr; gap: 20px; align-items: start; }
+.calendar { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 14px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.cal-head h2 { font-size: 1.4rem; color: var(--yellow); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.cal-wd { text-align: center; font-size: 0.7rem; font-weight: 800; color: var(--muted); padding: 4px 0; }
+.cal-day {
+  min-height: 54px; padding: 4px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--muted);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 1px; cursor: pointer; font: inherit; text-align: left;
+}
+.cal-day b { font-size: 0.85rem; color: var(--ink); }
+.cal-day span { font-size: 0.66rem; font-weight: 800; color: var(--green); }
+.cal-day small { font-size: 0.6rem; }
+.cal-day.has { border-color: rgba(95, 211, 74, 0.5); }
+.cal-day.today b { color: var(--cyan); }
+.cal-day.on { background: rgba(255, 63, 164, 0.2); border-color: var(--pink); }
+.cal-day:hover { border-color: var(--cyan); }
+.cal-foot { margin-top: 10px; font-size: 0.85rem; color: var(--muted); }
+.sales-report { display: flex; flex-direction: column; gap: 14px; }
+.sales-range { font-size: 1.6rem; color: var(--ink); }
+.sales-range::first-letter { text-transform: uppercase; }
+.sales-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.kpi { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; }
+.kpi span { font-size: 0.75rem; font-weight: 800; letter-spacing: 0.08em; color: var(--muted); }
+.kpi b { font-family: var(--font-display); font-weight: 400; font-size: 2rem; color: var(--yellow); }
+.sales-kiosks { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
+.consolidated { width: 100%; border-collapse: collapse; background: var(--panel); border-radius: 10px; overflow: hidden; }
+.consolidated th { text-align: left; font-size: 0.75rem; letter-spacing: 0.06em; color: var(--muted); padding: 8px 12px; background: var(--panel-2); }
+.consolidated td { padding: 9px 12px; border-top: 1px solid var(--line); }
+.consolidated td small { display: block; color: var(--muted); font-size: 0.78rem; }
+.consolidated .qty { font-family: var(--font-display); font-size: 1.5rem; color: var(--cyan); width: 70px; }
+.consolidated .r { text-align: right; white-space: nowrap; }
+
+@media (max-width: 900px) { .sales-body { grid-template-columns: 1fr; } }
+
+/* Imprimir el consolidado (cierre del día) */
+@media print {
+  body { background: #fff; color: #000; }
+  .top, .tabs, .bar, .kiosks, .music, .notice, .tools, .sales-controls, .calendar { display: none !important; }
+  .sales-body { display: block; }
+  .sales-range, .kpi b, .consolidated .qty { color: #000; }
+  .kpi, .consolidated, .consolidated th { background: #fff; border-color: #999; }
+  .consolidated td { border-color: #ccc; }
+}
