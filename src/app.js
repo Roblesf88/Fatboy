@@ -17,6 +17,7 @@ import {
   nextOrderCounter,
   formatOrderNumber,
   assignOrderNumber,
+  asP2,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
 import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
@@ -148,18 +149,40 @@ function renderAttract() {
     </section>`;
 }
 
+// Burger que tiene marcada un jugador (en la grilla o la que está armando).
+function activeIndexOf(view, burgers) {
+  if (view.screen === 'select') return view.cursor;
+  return burgers.findIndex((b) => b.id === view.draft?.burgerId);
+}
+
+function renderFighter(active, player) {
+  return `
+        <div class="fighter ${player === 2 ? 'fighter-2p' : ''}" style="--c:${active.color}">
+          ${state.p2 ? `<span class="player-tag p${player}-tag">${player}P</span>` : ''}
+          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
+          <div class="fighter-name">${esc(active.name)}</div>
+          <div class="fighter-tagline">${esc(active.tagline)}</div>
+          <div class="stats">${statBars(active.stats)}</div>
+          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
+        </div>`;
+}
+
 function renderSelect(now) {
   const burgers = optionsFor({ ...state, screen: 'select' });
-  const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
+  const p2 = state.p2 ? asP2(state) : null;
+  const activeIndex = activeIndexOf(state, burgers);
+  const active2 = p2 ? activeIndexOf(p2, burgers) : -1;
   const active = burgers[Math.max(0, activeIndex)];
   const cells = burgers
     .map((b, i) => {
       const classes = ['cell'];
       if (i === activeIndex) classes.push('active');
+      if (i === active2) classes.push('active-2p');
       if (b.available === false) classes.push('soldout');
       return `
         <div class="${classes.join(' ')}" style="--c:${b.color}">
           ${i === activeIndex ? '<span class="p1">1P</span>' : ''}
+          ${i === active2 ? '<span class="p2">2P</span>' : ''}
           ${art(b, b.color, maxPatties(b), 120)}
           <span class="cell-name">${esc(b.name)}</span>
           ${b.available === false ? '<span class="soldout-tag">AGOTADO</span>' : ''}
@@ -167,44 +190,47 @@ function renderSelect(now) {
     })
     .join('');
 
+  const toast = (view, side) =>
+    view.message ? `<div class="toast ${side ?? ''}">${esc(view.message)}</div>` : '';
+
   return `
-    <section class="screen select">
+    <section class="screen select ${p2 ? 'versus' : ''}">
       <header class="hud">
-        <div class="hud-title">ELEGÍ TU BURGER</div>
+        <div class="hud-title">${p2 ? '1P VS 2P' : 'ELEGÍ TU BURGER'}</div>
         ${renderTimer(now)}
         <div class="hud-logo">${logoSvg(84)}</div>
       </header>
-      <div class="arena">
-        <div class="fighter" style="--c:${active.color}">
-          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
-          <div class="fighter-name">${esc(active.name)}</div>
-          <div class="fighter-tagline">${esc(active.tagline)}</div>
-          <div class="stats">${statBars(active.stats)}</div>
-          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
-        </div>
+      <div class="arena ${p2 ? 'versus' : ''}">
+        ${renderFighter(active, 1)}
         <div class="grid">${cells}</div>
+        ${p2 ? renderFighter(burgers[Math.max(0, active2)], 2) : ''}
       </div>
-      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
-      ${STEP_TITLES[state.screen] ? renderStep() : ''}
+      ${toast(state, p2 ? 'left' : null)}
+      ${p2 ? toast(p2, 'right') : ''}
+      ${STEP_TITLES[state.screen] ? renderStep(state, p2 ? 'left' : null) : ''}
+      ${p2 && STEP_TITLES[p2.screen] ? renderStep(p2, 'right') : ''}
       ${renderCartBar()}
       ${renderControlsHint()}
+      ${p2 ? '' : '<div class="join-2p">2P · APRETÁ AVANZAR PARA SUMARTE</div>'}
     </section>`;
 }
 
-function renderStep() {
-  const options = optionsFor(state);
-  const burger = state.menu.burgers.find((b) => b.id === state.draft.burgerId);
-  const size = SIZES.find((s) => s.id === state.draft.sizeId);
+// Subventana de tamaño / acompañamiento / bebida. Con 2P, cada jugador tiene
+// la suya centrada en su mitad (side = 'left' | 'right').
+function renderStep(view, side = null) {
+  const options = optionsFor(view);
+  const burger = view.menu.burgers.find((b) => b.id === view.draft.burgerId);
+  const size = SIZES.find((s) => s.id === view.draft.sizeId);
   const summary = [burger.name, size && size.id !== 'unica' ? size.name : null].filter(Boolean).join(' · ');
   const items = options
     .map((o, i) => {
       const classes = ['option'];
-      if (i === state.cursor) classes.push('active');
+      if (i === view.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
       let visual = '';
-      if (state.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
       else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
-      const price = state.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
+      const price = view.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
         <li class="${classes.join(' ')}">
           ${visual}
@@ -213,12 +239,14 @@ function renderStep() {
         </li>`;
     })
     .join('');
+  const tag = side ? `<span class="player-tag ${side === 'right' ? 'p2-tag' : 'p1-tag'}">${side === 'right' ? '2P' : '1P'}</span>` : '';
   return `
-    <div class="step-backdrop">
+    <div class="step-backdrop ${side ? `half ${side}` : ''}">
       <div class="step" style="--c:${burger.color}">
+        ${tag}
         <div class="step-kicker">${esc(summary)}</div>
-        <h2>${STEP_TITLES[state.screen]}</h2>
-        <ul class="options ${state.screen === 'size' ? 'sizes' : ''}">${items}</ul>
+        <h2>${STEP_TITLES[view.screen]}</h2>
+        <ul class="options ${view.screen === 'size' ? 'sizes' : ''}">${items}</ul>
       </div>
     </div>`;
 }
@@ -239,7 +267,7 @@ function renderCartBar() {
         .join('')}</div>`
     : '';
   return `
-    <footer class="cart-bar ${isCart ? 'open' : ''}">
+    <footer class="cart-bar ${isCart ? 'open' : ''} ${state.p2 ? 'shared' : ''}">
       <div class="cart-head">
         <span>TU PEDIDO · ${state.cart.length} ${state.cart.length === 1 ? 'ÍTEM' : 'ÍTEMS'}</span>
         <span class="cart-total">TOTAL ${formatPrice(cartTotal(state))}</span>
@@ -369,14 +397,47 @@ function update(next) {
 // Sonidos arcade: se elige el sonido comparando el estado antes y después.
 // Con ?sonido=0 en la dirección se silencia.
 const sound = new URLSearchParams(location.search).get('sonido') === '0' ? { play() {} } : createSoundPlayer(window);
-function withSound(input, change) {
+function soundForPlayer(prev, next, input, player) {
+  if (player !== 2) return soundFor(prev, next, input);
+  if (!prev.p2 && next.p2) return 'coin'; // 2P se suma
+  if (prev.p2 && !next.p2) return next.screen === prev.screen ? 'back' : null;
+  if (!next.p2) return null;
+  return soundFor(asP2(prev), asP2(next), input);
+}
+
+function withSound(input, change, player = 1) {
   const prev = state;
   change();
-  const name = soundFor(prev, state, input);
+  const name = soundForPlayer(prev, state, input, player);
   if (name) sound.play(name);
 }
 
-attachInputs((input) => withSound(input, () => update(handleInput(state, input, Date.now()))), window);
+// El cartel "¡AGREGADO!" del jugador 2 se borra solo.
+let p2MessageTimer = null;
+function clearP2MessageSoon() {
+  clearTimeout(p2MessageTimer);
+  const message = state.p2?.message;
+  if (!message) return;
+  p2MessageTimer = setTimeout(() => {
+    if (state.p2?.message === message) {
+      state = { ...state, p2: { ...state.p2, message: null } };
+      render();
+    }
+  }, 1500);
+}
+
+attachInputs(
+  (input, player = 1) =>
+    withSound(
+      input,
+      () => {
+        update(handleInput(state, input, Date.now(), player));
+        if (player === 2) clearP2MessageSoon();
+      },
+      player,
+    ),
+  window,
+);
 
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;

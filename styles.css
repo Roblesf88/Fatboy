@@ -443,3 +443,81 @@ html, body {
   border-radius: 0.6rem; border: 0.15rem solid #2c2c3a; background: #1d1d28; color: #fff;
 }
 .setup-actions button.primary { background: var(--pink); border-color: var(--pink); }
+
+/* ---------- MODO 2 JUGADORES ---------- */
+
+.arena.versus { grid-template-columns: 27fr 46fr 27fr; gap: 1.6rem; padding-left: 1.6rem; padding-right: 1.6rem; }
+.arena.versus .fighter { padding: 1rem; gap: 0.4rem; }
+.arena.versus .fighter-art .burger-art,
+.arena.versus .fighter-art .item-photo { width: 13rem !important; }
+.arena.versus .fighter-name { font-size: 2.6rem; }
+.arena.versus .fighter-tagline { font-size: 1rem; }
+.arena.versus .stats { width: 92%; }
+.arena.versus .stat { grid-template-columns: 5.5rem 1fr; font-size: 0.85rem; }
+.arena.versus .cell .burger-art,
+.arena.versus .cell .item-photo { width: 5.2rem !important; }
+.arena.versus .cell-name { font-size: 1.2rem; }
+
+.player-tag {
+  position: absolute;
+  top: -1.1rem;
+  padding: 0 0.8rem;
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  color: #000;
+  border-radius: 0.3rem;
+  z-index: 2;
+}
+.fighter .player-tag { left: 1rem; }
+.fighter-2p .player-tag { left: auto; right: 1rem; }
+.step .player-tag { left: 1.4rem; }
+.p1-tag { background: var(--yellow); box-shadow: 0 0 0.8rem var(--yellow); }
+.p2-tag { background: var(--cyan); box-shadow: 0 0 0.8rem var(--cyan); }
+
+.cell.active-2p {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 0.3rem var(--cyan), 0 0 1.8rem var(--cyan);
+  transform: skewX(-6deg) scale(1.05);
+  z-index: 1;
+}
+.cell.active.active-2p { box-shadow: 0 0 0 0.3rem var(--yellow), 0 0 0 0.6rem var(--cyan), 0 0 1.8rem var(--pink); }
+.p2 {
+  position: absolute;
+  top: -0.9rem;
+  right: 0.6rem;
+  padding: 0 0.6rem;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: #000;
+  background: var(--cyan);
+  border-radius: 0.3rem;
+  z-index: 2;
+  box-shadow: 0 0 0.8rem var(--cyan);
+  animation: blink 0.8s steps(2, jump-none) infinite;
+}
+
+/* Subventanas: cada jugador en su mitad */
+.step-backdrop.half { right: auto; width: 50%; }
+.step-backdrop.half.right { left: 50%; right: 0; }
+.step-backdrop.half .step { position: relative; min-width: 0; width: 44vw; padding: 1.8rem 2rem 2rem; }
+.step-backdrop.half.right .step { box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--cyan); }
+.step-backdrop.half .step h2 { font-size: 2.6rem; }
+.step-backdrop.half .option { font-size: 1.5rem; padding: 0.55rem 1.2rem; }
+
+.toast.left { left: 25%; }
+.toast.right { left: 75%; background: #0a7fa8; box-shadow: 0 0 2rem var(--cyan); }
+
+/* Carrito compartido: no tapa la mitad del otro jugador */
+.cart-bar.open.shared { right: calc(50% + 1rem); box-shadow: 0 0 1.8rem rgba(63, 216, 255, 0.6); }
+
+.join-2p {
+  position: absolute;
+  right: 9.5rem;
+  top: 6.4rem;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0.15rem;
+  color: var(--cyan);
+  text-shadow: 0 0 0.6rem var(--cyan);
+  animation: blink 1.2s steps(2, jump-none) infinite;
+}

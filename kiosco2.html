@@ -452,6 +452,84 @@ html, body {
 }
 .setup-actions button.primary { background: var(--pink); border-color: var(--pink); }
 
+/* ---------- MODO 2 JUGADORES ---------- */
+
+.arena.versus { grid-template-columns: 27fr 46fr 27fr; gap: 1.6rem; padding-left: 1.6rem; padding-right: 1.6rem; }
+.arena.versus .fighter { padding: 1rem; gap: 0.4rem; }
+.arena.versus .fighter-art .burger-art,
+.arena.versus .fighter-art .item-photo { width: 13rem !important; }
+.arena.versus .fighter-name { font-size: 2.6rem; }
+.arena.versus .fighter-tagline { font-size: 1rem; }
+.arena.versus .stats { width: 92%; }
+.arena.versus .stat { grid-template-columns: 5.5rem 1fr; font-size: 0.85rem; }
+.arena.versus .cell .burger-art,
+.arena.versus .cell .item-photo { width: 5.2rem !important; }
+.arena.versus .cell-name { font-size: 1.2rem; }
+
+.player-tag {
+  position: absolute;
+  top: -1.1rem;
+  padding: 0 0.8rem;
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  color: #000;
+  border-radius: 0.3rem;
+  z-index: 2;
+}
+.fighter .player-tag { left: 1rem; }
+.fighter-2p .player-tag { left: auto; right: 1rem; }
+.step .player-tag { left: 1.4rem; }
+.p1-tag { background: var(--yellow); box-shadow: 0 0 0.8rem var(--yellow); }
+.p2-tag { background: var(--cyan); box-shadow: 0 0 0.8rem var(--cyan); }
+
+.cell.active-2p {
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 0.3rem var(--cyan), 0 0 1.8rem var(--cyan);
+  transform: skewX(-6deg) scale(1.05);
+  z-index: 1;
+}
+.cell.active.active-2p { box-shadow: 0 0 0 0.3rem var(--yellow), 0 0 0 0.6rem var(--cyan), 0 0 1.8rem var(--pink); }
+.p2 {
+  position: absolute;
+  top: -0.9rem;
+  right: 0.6rem;
+  padding: 0 0.6rem;
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  color: #000;
+  background: var(--cyan);
+  border-radius: 0.3rem;
+  z-index: 2;
+  box-shadow: 0 0 0.8rem var(--cyan);
+  animation: blink 0.8s steps(2, jump-none) infinite;
+}
+
+/* Subventanas: cada jugador en su mitad */
+.step-backdrop.half { right: auto; width: 50%; }
+.step-backdrop.half.right { left: 50%; right: 0; }
+.step-backdrop.half .step { position: relative; min-width: 0; width: 44vw; padding: 1.8rem 2rem 2rem; }
+.step-backdrop.half.right .step { box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--cyan); }
+.step-backdrop.half .step h2 { font-size: 2.6rem; }
+.step-backdrop.half .option { font-size: 1.5rem; padding: 0.55rem 1.2rem; }
+
+.toast.left { left: 25%; }
+.toast.right { left: 75%; background: #0a7fa8; box-shadow: 0 0 2rem var(--cyan); }
+
+/* Carrito compartido: no tapa la mitad del otro jugador */
+.cart-bar.open.shared { right: calc(50% + 1rem); box-shadow: 0 0 1.8rem rgba(63, 216, 255, 0.6); }
+
+.join-2p {
+  position: absolute;
+  right: 9.5rem;
+  top: 6.4rem;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 0.15rem;
+  color: var(--cyan);
+  text-shadow: 0 0 0.6rem var(--cyan);
+  animation: blink 1.2s steps(2, jump-none) infinite;
+}
+
 </style>
   </head>
   <body>
@@ -1027,6 +1105,10 @@ function parseSalesFile(text) {
 //
 // Entradas (ver input.js): up, down, left, right, confirm, back.
 // Los botones 3 a 6 del panel arcade quedan libres para funciones futuras.
+//
+// Modo 2 jugadores: si el jugador 2 aprieta su botón de avanzar, se suma
+// (state.p2). Elige burger, tamaño, acompañamiento y bebida en su mitad de la
+// pantalla y cada combo va al mismo pedido. El jugador 1 es quien paga.
 
 
 const IDLE_TIMEOUT_MS = 30_000;
@@ -1040,7 +1122,9 @@ const CHECKOUT_OPTIONS = [
   { id: 'qr', name: 'QR', available: false },
 ];
 const SELECT_COLUMNS = 3;
-const CART_ACTIONS = ['otra', 'pagar', 'cancelar'];
+const CART_ACTIONS = ['pagar', 'otra', 'cancelar'];
+// En el carrito el cursor arranca en "pagar".
+const PAY_CURSOR = CART_ACTIONS.indexOf('pagar');
 
 function createState(menu, now = 0) {
   return {
@@ -1052,6 +1136,7 @@ function createState(menu, now = 0) {
     lastInputAt: now,
     message: null,
     order: null,
+    p2: null, // jugador 2: { screen, cursor, draft, message } o null
   };
 }
 
@@ -1107,7 +1192,8 @@ function optionsFor(state) {
     case 'cart':
       return CART_ACTIONS.map((id) => ({
         id,
-        available: id !== 'pagar' || state.cart.length > 0,
+        // No se paga mientras el jugador 2 está armando su combo.
+        available: id !== 'pagar' || (state.cart.length > 0 && !state.p2?.draft),
       }));
     case 'checkout':
       return CHECKOUT_OPTIONS;
@@ -1156,6 +1242,8 @@ function formatPrice(amount) {
 
 function go(state, screen, extra = {}) {
   const next = { ...state, screen, message: null, ...extra };
+  // Al volver al inicio o ir a pagar, el jugador 2 deja de jugar.
+  if (screen === 'attract' || screen === 'checkout' || screen === 'done') next.p2 = null;
   next.cursor = extra.cursor ?? firstAvailable(optionsFor(next));
   return next;
 }
@@ -1219,13 +1307,14 @@ function confirm(state) {
       if (choice.available === false) return { ...state, message: `${choice.name}: sin stock` };
       const item = { ...state.draft, drinkId: choice.id };
       // Por defecto el cursor queda en "pagar".
-      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: 1 });
+      return go(state, 'cart', { cart: [...state.cart, item], draft: null, cursor: PAY_CURSOR });
     }
 
     case 'cart':
       if (choice.id === 'otra') return go(state, 'select', { draft: null });
       if (choice.id === 'pagar') {
         if (state.cart.length === 0) return state;
+        if (choice.available === false) return { ...state, message: 'Esperá que 2P termine su combo' };
         return go(state, 'checkout');
       }
       if (choice.id === 'cancelar') return go(state, 'attract', { cart: [], draft: null });
@@ -1251,7 +1340,10 @@ function confirm(state) {
 function back(state) {
   switch (state.screen) {
     case 'select':
-      return state.cart.length > 0 ? go(state, 'cart', { draft: null, cursor: 1 }) : go(state, 'attract', { draft: null });
+      if (state.cart.length > 0) return go(state, 'cart', { draft: null, cursor: PAY_CURSOR });
+      // Con el jugador 2 adentro, el 1 no puede cerrar todo: espera en la grilla.
+      if (state.p2) return state;
+      return go(state, 'attract', { draft: null });
     case 'size':
       return go(state, 'select', { draft: null, cursor: indexOfBurger(state) });
     case 'side': {
@@ -1267,7 +1359,7 @@ function back(state) {
       // Volver desde el carrito equivale a "otra": el carrito se conserva.
       return go(state, 'select', { draft: null });
     case 'checkout':
-      return go(state, 'cart', { cursor: 1 });
+      return go(state, 'cart', { cursor: PAY_CURSOR });
     case 'done':
       return go(state, 'attract', { order: null });
     default:
@@ -1285,7 +1377,8 @@ function indexOfBurger(state) {
  * @param {'up'|'down'|'left'|'right'|'confirm'|'back'} input
  * @param {number} now  timestamp en ms
  */
-function handleInput(state, input, now) {
+function handleInput(state, input, now, player = 1) {
+  if (player === 2) return handleInputP2(state, input, now);
   const touched = { ...state, lastInputAt: now };
   if (state.screen === 'attract') {
     // Cualquier botón arranca el pedido.
@@ -1294,6 +1387,49 @@ function handleInput(state, input, now) {
   if (input === 'confirm') return confirm(touched);
   if (input === 'back') return back(touched);
   return moveCursor(touched, input);
+}
+
+// ---------- jugador 2 ----------
+
+const P2_SCREENS = ['select', 'size', 'side', 'drink'];
+
+/** Estado "como si" el jugador 2 fuera el que juega, para reusar la lógica. */
+function asP2(state) {
+  const { screen, cursor, draft, message } = state.p2;
+  return { ...state, screen, cursor, draft, message };
+}
+
+function joinP2(state) {
+  const p2 = { screen: 'select', cursor: 0, draft: null, message: null };
+  p2.cursor = firstAvailable(optionsFor({ ...state, ...p2 }));
+  return { ...state, p2 };
+}
+
+function handleInputP2(state, input, now) {
+  // Durante el pago y en "pedido listo" el jugador 2 no juega.
+  if (state.screen === 'checkout' || state.screen === 'done') return state;
+  const touched = { ...state, lastInputAt: now };
+  if (!state.p2) {
+    // Solo entra con su botón de avanzar.
+    if (input !== 'confirm') return state;
+    const started = state.screen === 'attract' ? go(touched, 'select', { cart: [], draft: null }) : touched;
+    return joinP2(started);
+  }
+  const view = asP2(touched);
+  if (input === 'back' && view.screen === 'select') return { ...touched, p2: null }; // 2P se va
+  let next;
+  if (input === 'confirm') next = confirm(view);
+  else if (input === 'back') next = back(view);
+  else next = moveCursor(view, input);
+  if (!P2_SCREENS.includes(next.screen)) {
+    // Terminó su combo: va al pedido y vuelve a la grilla por si quiere otro.
+    const cursor = Math.max(0, touched.menu.burgers.findIndex((b) => b.id === view.draft?.burgerId));
+    return { ...touched, cart: next.cart, p2: { screen: 'select', cursor, draft: null, message: '¡AGREGADO!' } };
+  }
+  return {
+    ...touched,
+    p2: { screen: next.screen, cursor: next.cursor, draft: next.draft, message: next.message },
+  };
 }
 
 /**
@@ -1345,6 +1481,9 @@ function assignOrderNumber(state, number) {
 //   Botón 1       -> confirm  (teclado: Enter, Z, 1, Espacio)
 //   Botón 2       -> back     (teclado: Escape, X, 2, Backspace)
 //   Botones 3-6   -> libres por ahora (teclado: 3-6)
+//
+// Jugador 2 (modo 2P): W A S D para moverse, F avanzar, G volver. Con dos
+// encoders USB, el segundo joystick conectado es el del jugador 2.
 
 const KEY_MAP = {
   ArrowUp: 'up',
@@ -1367,8 +1506,32 @@ const KEY_MAP = {
   6: 'button6',
 };
 
+const KEY_MAP_P2 = {
+  w: 'up',
+  a: 'left',
+  s: 'down',
+  d: 'right',
+  f: 'confirm',
+  g: 'back',
+};
+
 function mapKey(key) {
   return KEY_MAP[key] ?? null;
+}
+
+/** Tecla -> [entrada, jugador]. null si la tecla no se usa. */
+function mapKeyPlayer(key) {
+  const p1 = KEY_MAP[key];
+  if (p1) return [p1, 1];
+  const p2 = typeof key === 'string' ? KEY_MAP_P2[key.toLowerCase()] : undefined;
+  return p2 ? [p2, 2] : null;
+}
+
+/** Jugador de cada joystick: el primero conectado es 1P, el segundo 2P. */
+function padPlayers(pads) {
+  const players = new Map();
+  pads.filter(Boolean).forEach((pad, i) => players.set(pad.index, i === 1 ? 2 : 1));
+  return players;
 }
 
 // Índices de botón según el mapeo "standard" de la Gamepad API.
@@ -1416,22 +1579,24 @@ function newlyPressed(previous, current) {
  */
 function attachInputs(onInput, win = globalThis) {
   const onKey = (event) => {
-    const input = mapKey(event.key);
-    if (!input) return;
+    if (event.ctrlKey || event.altKey || event.metaKey) return;
+    const mapped = mapKeyPlayer(event.key);
+    if (!mapped) return;
     event.preventDefault();
-    if (!event.repeat) onInput(input);
+    if (!event.repeat) onInput(mapped[0], mapped[1]);
   };
   win.addEventListener('keydown', onKey);
 
   const previous = new Map();
   let frame = null;
   const poll = () => {
-    const pads = win.navigator.getGamepads ? win.navigator.getGamepads() : [];
+    const pads = win.navigator.getGamepads ? [...win.navigator.getGamepads()] : [];
+    const players = padPlayers(pads);
     for (const pad of pads) {
       if (!pad) continue;
       const current = padSnapshot(pad);
       for (const input of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
-        onInput(input);
+        onInput(input, players.get(pad.index));
       }
       previous.set(pad.index, current);
     }
@@ -1646,18 +1811,40 @@ function renderAttract() {
     </section>`;
 }
 
+// Burger que tiene marcada un jugador (en la grilla o la que está armando).
+function activeIndexOf(view, burgers) {
+  if (view.screen === 'select') return view.cursor;
+  return burgers.findIndex((b) => b.id === view.draft?.burgerId);
+}
+
+function renderFighter(active, player) {
+  return `
+        <div class="fighter ${player === 2 ? 'fighter-2p' : ''}" style="--c:${active.color}">
+          ${state.p2 ? `<span class="player-tag p${player}-tag">${player}P</span>` : ''}
+          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
+          <div class="fighter-name">${esc(active.name)}</div>
+          <div class="fighter-tagline">${esc(active.tagline)}</div>
+          <div class="stats">${statBars(active.stats)}</div>
+          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
+        </div>`;
+}
+
 function renderSelect(now) {
   const burgers = optionsFor({ ...state, screen: 'select' });
-  const activeIndex = state.screen === 'select' ? state.cursor : burgers.findIndex((b) => b.id === state.draft?.burgerId);
+  const p2 = state.p2 ? asP2(state) : null;
+  const activeIndex = activeIndexOf(state, burgers);
+  const active2 = p2 ? activeIndexOf(p2, burgers) : -1;
   const active = burgers[Math.max(0, activeIndex)];
   const cells = burgers
     .map((b, i) => {
       const classes = ['cell'];
       if (i === activeIndex) classes.push('active');
+      if (i === active2) classes.push('active-2p');
       if (b.available === false) classes.push('soldout');
       return `
         <div class="${classes.join(' ')}" style="--c:${b.color}">
           ${i === activeIndex ? '<span class="p1">1P</span>' : ''}
+          ${i === active2 ? '<span class="p2">2P</span>' : ''}
           ${art(b, b.color, maxPatties(b), 120)}
           <span class="cell-name">${esc(b.name)}</span>
           ${b.available === false ? '<span class="soldout-tag">AGOTADO</span>' : ''}
@@ -1665,44 +1852,47 @@ function renderSelect(now) {
     })
     .join('');
 
+  const toast = (view, side) =>
+    view.message ? `<div class="toast ${side ?? ''}">${esc(view.message)}</div>` : '';
+
   return `
-    <section class="screen select">
+    <section class="screen select ${p2 ? 'versus' : ''}">
       <header class="hud">
-        <div class="hud-title">ELEGÍ TU BURGER</div>
+        <div class="hud-title">${p2 ? '1P VS 2P' : 'ELEGÍ TU BURGER'}</div>
         ${renderTimer(now)}
         <div class="hud-logo">${logoSvg(84)}</div>
       </header>
-      <div class="arena">
-        <div class="fighter" style="--c:${active.color}">
-          <div class="fighter-art">${art(active, active.color, maxPatties(active), 360)}</div>
-          <div class="fighter-name">${esc(active.name)}</div>
-          <div class="fighter-tagline">${esc(active.tagline)}</div>
-          <div class="stats">${statBars(active.stats)}</div>
-          <div class="fighter-price">desde <b>${formatPrice(startingPrice(active))}</b></div>
-        </div>
+      <div class="arena ${p2 ? 'versus' : ''}">
+        ${renderFighter(active, 1)}
         <div class="grid">${cells}</div>
+        ${p2 ? renderFighter(burgers[Math.max(0, active2)], 2) : ''}
       </div>
-      ${state.message ? `<div class="toast">${esc(state.message)}</div>` : ''}
-      ${STEP_TITLES[state.screen] ? renderStep() : ''}
+      ${toast(state, p2 ? 'left' : null)}
+      ${p2 ? toast(p2, 'right') : ''}
+      ${STEP_TITLES[state.screen] ? renderStep(state, p2 ? 'left' : null) : ''}
+      ${p2 && STEP_TITLES[p2.screen] ? renderStep(p2, 'right') : ''}
       ${renderCartBar()}
       ${renderControlsHint()}
+      ${p2 ? '' : '<div class="join-2p">2P · APRETÁ AVANZAR PARA SUMARTE</div>'}
     </section>`;
 }
 
-function renderStep() {
-  const options = optionsFor(state);
-  const burger = state.menu.burgers.find((b) => b.id === state.draft.burgerId);
-  const size = SIZES.find((s) => s.id === state.draft.sizeId);
+// Subventana de tamaño / acompañamiento / bebida. Con 2P, cada jugador tiene
+// la suya centrada en su mitad (side = 'left' | 'right').
+function renderStep(view, side = null) {
+  const options = optionsFor(view);
+  const burger = view.menu.burgers.find((b) => b.id === view.draft.burgerId);
+  const size = SIZES.find((s) => s.id === view.draft.sizeId);
   const summary = [burger.name, size && size.id !== 'unica' ? size.name : null].filter(Boolean).join(' · ');
   const items = options
     .map((o, i) => {
       const classes = ['option'];
-      if (i === state.cursor) classes.push('active');
+      if (i === view.cursor) classes.push('active');
       if (o.available === false) classes.push('soldout');
       let visual = '';
-      if (state.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
+      if (view.screen === 'size') visual = `<span class="option-art">${burgerSvg({ color: burger.color, patties: o.patties, size: 90 })}</span>`;
       else if (o.image) visual = `<span class="option-art">${art(o, burger.color, 1, 60)}</span>`;
-      const price = state.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
+      const price = view.screen === 'size' ? formatPrice(o.price) : o.price > 0 ? `+ ${formatPrice(o.price)}` : '';
       return `
         <li class="${classes.join(' ')}">
           ${visual}
@@ -1711,12 +1901,14 @@ function renderStep() {
         </li>`;
     })
     .join('');
+  const tag = side ? `<span class="player-tag ${side === 'right' ? 'p2-tag' : 'p1-tag'}">${side === 'right' ? '2P' : '1P'}</span>` : '';
   return `
-    <div class="step-backdrop">
+    <div class="step-backdrop ${side ? `half ${side}` : ''}">
       <div class="step" style="--c:${burger.color}">
+        ${tag}
         <div class="step-kicker">${esc(summary)}</div>
-        <h2>${STEP_TITLES[state.screen]}</h2>
-        <ul class="options ${state.screen === 'size' ? 'sizes' : ''}">${items}</ul>
+        <h2>${STEP_TITLES[view.screen]}</h2>
+        <ul class="options ${view.screen === 'size' ? 'sizes' : ''}">${items}</ul>
       </div>
     </div>`;
 }
@@ -1737,7 +1929,7 @@ function renderCartBar() {
         .join('')}</div>`
     : '';
   return `
-    <footer class="cart-bar ${isCart ? 'open' : ''}">
+    <footer class="cart-bar ${isCart ? 'open' : ''} ${state.p2 ? 'shared' : ''}">
       <div class="cart-head">
         <span>TU PEDIDO · ${state.cart.length} ${state.cart.length === 1 ? 'ÍTEM' : 'ÍTEMS'}</span>
         <span class="cart-total">TOTAL ${formatPrice(cartTotal(state))}</span>
@@ -1867,14 +2059,47 @@ function update(next) {
 // Sonidos arcade: se elige el sonido comparando el estado antes y después.
 // Con ?sonido=0 en la dirección se silencia.
 const sound = new URLSearchParams(location.search).get('sonido') === '0' ? { play() {} } : createSoundPlayer(window);
-function withSound(input, change) {
+function soundForPlayer(prev, next, input, player) {
+  if (player !== 2) return soundFor(prev, next, input);
+  if (!prev.p2 && next.p2) return 'coin'; // 2P se suma
+  if (prev.p2 && !next.p2) return next.screen === prev.screen ? 'back' : null;
+  if (!next.p2) return null;
+  return soundFor(asP2(prev), asP2(next), input);
+}
+
+function withSound(input, change, player = 1) {
   const prev = state;
   change();
-  const name = soundFor(prev, state, input);
+  const name = soundForPlayer(prev, state, input, player);
   if (name) sound.play(name);
 }
 
-attachInputs((input) => withSound(input, () => update(handleInput(state, input, Date.now()))), window);
+// El cartel "¡AGREGADO!" del jugador 2 se borra solo.
+let p2MessageTimer = null;
+function clearP2MessageSoon() {
+  clearTimeout(p2MessageTimer);
+  const message = state.p2?.message;
+  if (!message) return;
+  p2MessageTimer = setTimeout(() => {
+    if (state.p2?.message === message) {
+      state = { ...state, p2: { ...state.p2, message: null } };
+      render();
+    }
+  }, 1500);
+}
+
+attachInputs(
+  (input, player = 1) =>
+    withSound(
+      input,
+      () => {
+        update(handleInput(state, input, Date.now(), player));
+        if (player === 2) clearP2MessageSoon();
+      },
+      player,
+    ),
+  window,
+);
 
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;

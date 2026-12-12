@@ -8,7 +8,7 @@ Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los bot
 1. **Inicio**: logo y "Presioná cualquier botón". Se vuelve acá solo tras **30 segundos** sin tocar nada (el contador arriba al centro, estilo juego de pelea, muestra cuánto falta).
 2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
 3. **Subventanas** en orden: tamaño (simple / doble / triple), acompañamiento, bebida.
-4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **OTRA**, **PAGAR** y **CANCELAR**.
+4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **PAGAR**, **OTRA** y **CANCELAR**.
 5. **Pago**: muestra el total y **FINALIZAR PEDIDO**. Tarjeta NFC y QR aparecen como "próximamente".
 6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio.
 
@@ -33,6 +33,15 @@ Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no
 | Botón 1 | Enter, Z, 1, Espacio | Elegir |
 | Botón 2 | Escape, X, 2, Retroceso | Volver |
 | Botones 3 a 6 | 3 a 6 | Libres por ahora |
+| Jugador 2: palanca | W A S D | Moverse (2P) |
+| Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
+| Jugador 2: botón 2 | G | Volver / salir del 2P |
+
+### Modo 2 jugadores
+
+La pantalla arranca solo con **1P**. Si el jugador 2 aprieta su botón de avanzar (F), la pantalla se divide: 1P a la izquierda, 2P a la derecha, cada uno con su burger y con su acompañamiento y bebida en su mitad. Los combos de los dos van al **mismo pedido** y salen en el mismo ticket. Paga el 1P (no se puede pagar mientras el 2P está armando un combo). El 2P sale con su botón de volver (G) desde la grilla.
+
+Con dos encoders USB, el segundo joystick conectado es el del jugador 2.
 
 Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick (Gamepad API) o como teclado: los dos funcionan.
 

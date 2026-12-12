@@ -58,7 +58,7 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
 test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
   assert.equal(s.screen, 'cart');
-  s = press(s, 'left', 'confirm'); // otra
+  s = press(s, 'right', 'confirm'); // otra
   assert.equal(s.screen, 'select');
   assert.equal(s.cart.length, 1);
   s = press(s, 'right', 'confirm', 'confirm', 'confirm', 'confirm'); // Classic simple
@@ -72,7 +72,7 @@ test('"otra" vuelve a la selección y conserva el carrito; "pagar" va a checkout
 
 test('"cancelar" vacía el pedido y vuelve al inicio', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'right', 'confirm');
+  s = press(s, 'right', 'right', 'confirm'); // cancelar
   assert.equal(s.screen, 'attract');
   assert.deepEqual(s.cart, []);
 });
@@ -134,15 +134,16 @@ test('"volver" retrocede paso a paso', () => {
 
 test('volver desde la selección con carrito lleno va al carrito', () => {
   let s = press(createState(MENU), 'confirm', 'confirm', 'confirm', 'confirm', 'confirm');
-  s = press(s, 'left', 'confirm', 'back');
+  s = press(s, 'right', 'confirm', 'back');
   assert.equal(s.screen, 'cart');
   assert.equal(s.cart.length, 1);
 });
 
 test('pagar sin ítems está deshabilitado', () => {
   const s = createState(MENU);
-  const cart = { ...s, screen: 'cart', cursor: 1 };
-  assert.equal(optionsFor(cart)[1].available, false);
+  const cart = { ...s, screen: 'cart', cursor: 0 };
+  assert.equal(optionsFor(cart)[0].id, 'pagar');
+  assert.equal(optionsFor(cart)[0].available, false);
   assert.equal(handleInput(cart, 'confirm', 1).screen, 'cart');
 });
 

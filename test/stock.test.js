@@ -54,7 +54,7 @@ test('el kiosco no deja pedir más de lo que queda (cuenta el carrito)', () => {
   let s = createState(menu, 0);
   for (const input of ['confirm', 'confirm', 'confirm', 'confirm', 'confirm']) s = handleInput(s, input, 0);
   assert.equal(s.screen, 'cart');
-  s = handleInput(s, 'left', 0);
+  s = handleInput(s, 'right', 0);
   s = handleInput(s, 'confirm', 0); // otra
   assert.equal(s.screen, 'select');
   // Queda 1 bacon: se puede; las papas spicy (stock 1) ya están en el carrito.
