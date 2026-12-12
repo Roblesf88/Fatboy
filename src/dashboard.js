@@ -11,6 +11,7 @@
 import { MENU, MISSING_PRICE } from './menu.js';
 import { MENU_FILE, NONE_IDS, normalizeMenu, serializeMenu, parseMenuFile, readSettings, cleanPrice, cleanPercent, cleanStock, slugify, DEFAULT_STATS } from './menu-store.js';
 import { KIOSK_LETTERS, salesFile, parseSalesFile, stockLeft } from './stock.js';
+import { DEFAULT_MUSIC, cleanMusic } from './music.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 
@@ -41,6 +42,7 @@ const ui = {
   saveError: '',
   savedAt: null,
   lastActivity: Date.now(),
+  music: { ...DEFAULT_MUSIC }, // música de fondo de los kioscos
   orderReset: null, // fecha del último "reiniciar numeración"
   sales: {}, // ventas con stock de cada kiosco: { A: {sold}, B: {sold} }
   notice: '',
@@ -207,6 +209,7 @@ async function openFolder() {
     const data = parseMenuFile(await file.text());
     ui.menu = normalizeMenu(data, MENU);
     ui.orderReset = readSettings(data).orderReset;
+    ui.music = readSettings(data).music;
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -291,7 +294,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset }));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -305,7 +308,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset })], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -323,6 +326,7 @@ async function loadFromFile(file) {
   if (!data) return window.alert('Ese archivo no es un menu-datos.js válido.');
   ui.menu = normalizeMenu(data, MENU);
   ui.orderReset = readSettings(data).orderReset;
+  ui.music = readSettings(data).music;
   renderEditor();
   scheduleSave();
 }
@@ -672,6 +676,12 @@ function renderEditor() {
     <nav class="tabs">${tabs}</nav>
     <div class="bar"><div>${folder}</div><div id="status" class="status"></div></div>
     <div id="kiosks" class="kiosks">${kiosksHtml()}</div>
+    <div class="music">
+      <label class="music-toggle"><input type="checkbox" data-music="on" ${ui.music.on ? 'checked' : ''}> Música de fondo</label>
+      <input type="range" min="0" max="100" step="5" data-music="volume" value="${ui.music.volume}" ${ui.music.on ? '' : 'disabled'} aria-label="Volumen de la música">
+      <span class="music-vol">${ui.music.on ? `${ui.music.volume} %` : 'apagada'}</span>
+      <span class="muted small">Calma en el inicio, aventura mientras compran.</span>
+    </div>
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     <ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
@@ -764,6 +774,14 @@ root.addEventListener('click', (e) => {
 });
 
 root.addEventListener('input', (e) => {
+  const musicField = e.target.dataset.music;
+  if (musicField) {
+    ui.music = cleanMusic({ ...ui.music, [musicField]: musicField === 'on' ? e.target.checked : e.target.value });
+    const range = root.querySelector('[data-music="volume"]');
+    range.disabled = !ui.music.on;
+    root.querySelector('.music-vol').textContent = ui.music.on ? `${ui.music.volume} %` : 'apagada';
+    return scheduleSave();
+  }
   const field = e.target.dataset.field;
   if (!field || field === 'image') return;
   const target = cardItem(e.target);

@@ -12,6 +12,7 @@
 // Si el archivo no existe o está roto, el kiosco usa el menú de src/menu.js.
 
 import { MISSING_PRICE } from './menu.js';
+import { cleanMusic } from './music.js';
 
 export const MENU_FILE = 'menu-datos.js';
 export const MENU_GLOBAL = 'FATBOY_MENU';
@@ -154,7 +155,7 @@ export function slugify(name) {
  * los kioscos que reinicien la numeración de pedidos.
  */
 export function serializeMenu(menu, savedAt = new Date().toISOString(), settings = {}) {
-  const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, ...menu };
+  const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, music: cleanMusic(settings.music), ...menu };
   return (
     '// Menú del kiosco FATBOY. Lo escribe dashboard.html: no hace falta editarlo a mano.\n' +
     `window.${MENU_GLOBAL} = ${JSON.stringify(data, null, 1)};\n`
@@ -180,5 +181,8 @@ export function menuFingerprint(menu) {
 
 /** Ajustes guardados junto al menú. */
 export function readSettings(data) {
-  return { orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null };
+  return {
+    orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null,
+    music: cleanMusic(data?.music),
+  };
 }

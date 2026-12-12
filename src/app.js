@@ -1,6 +1,7 @@
 // Punto de entrada del navegador: conecta estado, controles y pantalla.
 
 import { createSoundPlayer, soundFor } from './sound.js';
+import { createMusicPlayer, trackFor } from './music.js';
 import { MENU, SIZES } from './menu.js';
 import {
   createState,
@@ -61,12 +62,14 @@ function applyOrderReset(data) {
 
 // Menú: el que guardó el dashboard en menu-datos.js (si existe) o el de
 // src/menu.js.
+let musicSettings = readSettings(null).music;
 function savedMenu() {
   const data = globalThis[MENU_GLOBAL];
   if (!data || typeof data !== 'object') return null;
   try {
     const menu = normalizeMenu(data, MENU);
     applyOrderReset(data);
+    musicSettings = readSettings(data).music;
     return menu;
   } catch {
     return null;
@@ -99,6 +102,13 @@ let salesDir = null;
 let dirStatus = 'none'; // none | prompt | ok | error
 let setupOpen = false;
 let setupMessage = '';
+// Música de fondo (calma en el inicio, aventura mientras se compra). El
+// volumen y el apagado se manejan desde el dashboard. ?sonido=0 la silencia.
+const music =
+  new URLSearchParams(location.search).get('sonido') === '0'
+    ? { setTrack() {}, setSettings() {}, wake() {} }
+    : createMusicPlayer(window);
+music.setSettings(musicSettings);
 
 const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -388,6 +398,7 @@ function render() {
       root.innerHTML = renderSelect(now);
   }
   root.dataset.screen = state.screen;
+  music.setTrack(trackFor(state.screen));
 }
 
 function update(next) {
@@ -442,7 +453,8 @@ function clearP2MessageSoon() {
 }
 
 attachInputs(
-  (input, player = 1) =>
+  (input, player = 1) => {
+    music.wake();
     withSound(
       input,
       () => {
@@ -450,7 +462,8 @@ attachInputs(
         if (player === 2) clearP2MessageSoon();
       },
       player,
-    ),
+    );
+  },
   window,
 );
 
@@ -508,6 +521,7 @@ async function reloadMenu() {
   // Archivo ausente o a medio escribir: se sigue con el menú que había.
   if (!menu) globalThis[MENU_GLOBAL] = previous;
   else baseMenu = menu;
+  music.setSettings(musicSettings);
 
   const all = (globalThis[SALES_GLOBAL] = globalThis[SALES_GLOBAL] || {});
   for (const letter of KIOSK_LETTERS.filter((l) => l !== KIOSK_LETTER)) {

@@ -186,3 +186,8 @@ img.logo { height: auto; border-radius: 50%; }
 .kiosk { padding: 8px 12px; border-radius: 8px; font-weight: 700; font-size: 0.9rem; }
 .kiosk.ok { background: rgba(95, 211, 74, 0.12); color: var(--green); }
 .kiosk.bad { background: rgba(255, 194, 26, 0.15); color: var(--yellow); }
+.music { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; padding: 10px 14px; border-radius: 10px; background: var(--panel); border: 2px solid var(--line); }
+.music-toggle { display: flex; align-items: center; gap: 8px; font-weight: 800; cursor: pointer; }
+.music-toggle input { width: 18px; height: 18px; accent-color: var(--pink); }
+.music input[type='range'] { width: 200px; accent-color: var(--cyan); }
+.music-vol { font-family: var(--font-display); font-size: 1.1rem; color: var(--yellow); min-width: 70px; }

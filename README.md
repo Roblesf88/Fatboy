@@ -37,6 +37,10 @@ Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no
 | Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
 | Jugador 2: botón 2 | G | Volver / salir del 2P |
 
+### Música de fondo
+
+Dos melodías chiptune originales, generadas en el momento (sin archivos de audio): una **tranquila** en la pantalla de inicio y una de **aventura** mientras se arma el pedido. En el dashboard se apaga o se cambia el volumen; los kioscos lo toman en unos segundos. Con el `.bat` arranca sola; abriendo el `.html` a mano, empieza al primer botón.
+
 ### Modo 2 jugadores
 
 La pantalla arranca solo con **1P**. Si el jugador 2 aprieta su botón de avanzar (F), la pantalla se divide: 1P a la izquierda, 2P a la derecha, cada uno con su burger y con su acompañamiento y bebida en su mitad. Los combos de los dos van al **mismo pedido** y salen en el mismo ticket. Paga el 1P (no se puede pagar mientras el 2P está armando un combo). El 2P sale con su botón de volver (G) desde la grilla.
