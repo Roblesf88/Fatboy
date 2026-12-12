@@ -34,7 +34,8 @@ test('cada jugador arma su combo por separado y van al mismo pedido', () => {
   assert.equal(s.screen, 'size');
   assert.equal(s.p2.screen, 'select');
   assert.equal(optionsFor(asP2(s))[s.p2.cursor].id, 'classic');
-  s = p2(s, 'confirm', 'down'); // 2P: Classic -> tamaño, doble
+  s = p2(s, 'confirm'); // 2P: Classic -> tamaño (DOBLE marcada)
+  assert.equal(optionsFor(asP2(s))[s.p2.cursor].id, 'doble');
   assert.equal(s.p2.screen, 'size');
   assert.equal(s.screen, 'size', '1P no se movió');
   s = p2(s, 'confirm', 'confirm', 'confirm'); // doble, papas spicy, cola
@@ -42,7 +43,7 @@ test('cada jugador arma su combo por separado y van al mismo pedido', () => {
   assert.deepEqual(s.cart[0], { burgerId: 'classic', sizeId: 'doble', sideId: 'papas-spicy', drinkId: 'cola' });
   assert.equal(s.p2.screen, 'select');
   assert.match(s.p2.message, /AGREGADO/);
-  s = p1(s, 'confirm', 'confirm', 'confirm'); // simple, papas, cola
+  s = p1(s, 'confirm', 'confirm', 'confirm'); // doble, papas, cola
   assert.equal(s.screen, 'cart');
   assert.equal(s.cart.length, 2);
 });

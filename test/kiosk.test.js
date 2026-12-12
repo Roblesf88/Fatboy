@@ -42,7 +42,8 @@ test('pedido completo: burger -> tamaño -> acompañamiento -> bebida -> carrito
   s = press(s, 'confirm');
   assert.equal(s.screen, 'size');
   assert.deepEqual(optionsFor(s).map((o) => o.id), ['simple', 'doble', 'triple']);
-  s = press(s, 'down', 'confirm'); // doble
+  assert.equal(optionsFor(s)[s.cursor].id, 'doble', 'DOBLE viene marcada');
+  s = press(s, 'confirm'); // doble
   assert.equal(s.screen, 'side');
   s = press(s, 'confirm'); // papas spicy ("Ninguno" está al final)
   assert.equal(s.screen, 'drink');
@@ -246,4 +247,15 @@ test('número de pedido: letra + 3 dígitos, de 001 a 999 y vuelve a 001', () =>
   assert.equal(formatOrderNumber('A', nextOrderCounter(NaN)), 'A001');
   assert.equal(formatOrderNumber('B', nextOrderCounter(41)), 'B042');
   assert.equal(nextOrderCounter(999), 1);
+});
+
+test('tamaño: DOBLE marcada; flechas para simple o triple; al volver queda el elegido', async () => {
+  let s = press(createState(MENU), 'confirm', 'confirm');
+  assert.equal(s.screen, 'size');
+  assert.equal(optionsFor(s)[s.cursor].id, 'doble');
+  assert.equal(optionsFor(press(s, 'up'))[press(s, 'up').cursor].id, 'simple');
+  s = press(s, 'down', 'confirm'); // triple
+  assert.equal(s.draft.sizeId, 'triple');
+  s = press(s, 'back');
+  assert.equal(optionsFor(s)[s.cursor].id, 'triple');
 });

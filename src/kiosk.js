@@ -199,7 +199,8 @@ function confirm(state) {
       if (sizes.length === 1) {
         return go(state, 'side', { draft: { ...draft, sizeId: sizes[0].id } });
       }
-      return go(state, 'size', { draft });
+      // El tamaño viene marcado en DOBLE: para simple o triple hay que moverse.
+      return go(state, 'size', { draft, cursor: sizeCursor(choice, 'doble') });
     }
 
     case 'size':
@@ -257,7 +258,7 @@ function back(state) {
       if (sizeOptions(burger).length === 1) {
         return go(state, 'select', { draft: null, cursor: indexOfBurger(state) });
       }
-      return go(state, 'size', { draft: { burgerId: state.draft.burgerId } });
+      return go(state, 'size', { draft: { burgerId: state.draft.burgerId }, cursor: sizeCursor(burger, state.draft.sizeId) });
     }
     case 'drink':
       return go(state, 'side', { draft: { burgerId: state.draft.burgerId, sizeId: state.draft.sizeId } });
@@ -271,6 +272,11 @@ function back(state) {
     default:
       return state;
   }
+}
+
+function sizeCursor(burger, sizeId) {
+  const i = sizeOptions(burger).findIndex((s) => s.id === sizeId);
+  return i === -1 ? 0 : i;
 }
 
 function indexOfBurger(state) {
