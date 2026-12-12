@@ -25,6 +25,20 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
+### Juego escondido: FATBOY ¡A LA CIMA!
+
+Un premio secreto para los que compraron. En la **pantalla de inicio**:
+
+1. **Mantener la palanca ARRIBA 2 segundos** (si se suelta antes, arranca el pedido como siempre). Aparece "CÓDIGO SECRETO".
+2. Marcar el **número del pedido** dígito por dígito con el **botón 1**: tocarlo tantas veces como el número (3 toques = 3; **10 toques = 0**) y **esperar 2 segundos** para pasar al siguiente. Los ceros de adelante no hacen falta: para **A007** alcanza con marcar 7.
+3. Después del último dígito, esperar 3 segundos. Si es un pedido **de ese kiosco de las últimas 24 horas**, se abre el juego. **Cada pedido sirve una sola vez** (la segunda vez dice "ESE PEDIDO YA JUGÓ"). Botón 2 cancela.
+
+**El juego**: el leñador FATBOY (barba, anteojos, camisa a cuadros y delantal) sube plataformas. Palanca ◀ ▶ camina, **▲ salta** (salto normal, sin pedo) y en el aire el **botón 1** tira un **pedo-salto** para llegar más lejos (hasta 2 por salto). Cada burger que come lo engorda (se nota con cada una) y le da un pedo; sin burgers no hay pedos, y cuantas más comió, más fuerte es el pedo. **Botón 2** = pausa / salir. Cada código da **3 vidas = 3 intentos**: el **brócoli** le saca una burger de la panza (si lo toca sin burgers, pierde una vida), y también se pierde una si se cae por abajo de la pantalla, y con el botón 1 arranca el intento siguiente. **Si le cae encima al brócoli, lo aplasta.** Al perder la última vida muestra GAME OVER con su mejor altura y **vuelve solo al inicio del kiosco**. Guarda el récord en esa PC. A los **20 segundos sin tocar nada** vuelve solo al inicio del kiosco.
+
+**2 jugadores**: el 2P aprieta su botón (F o el botón 1 del segundo joystick) y aparece otro leñador: **1P camisa roja, 2P camisa azul**. Juegan juntos y comparten las 3 vidas: el que se quema queda afuera, y se pierde la vida cuando se quemaron los dos.
+
+Para probarlo sin código: abrir `kiosco.html?juego=1`.
+
 ## Controles
 
 | Panel arcade | Teclado (para probar) | Acción |
@@ -33,6 +47,7 @@ Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no
 | Botón 1 | Enter, Z, 1, Espacio | Elegir |
 | Botón 2 | Escape, X, 2, Retroceso | Volver |
 | Botones 3 a 6 | 3 a 6 | Libres por ahora |
+| Palanca arriba (2 s, en el inicio) | Flecha arriba | Código secreto del juego |
 | Jugador 2: palanca | W A S D | Moverse (2P) |
 | Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
 | Jugador 2: botón 2 | G | Volver / salir del 2P |

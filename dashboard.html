@@ -266,6 +266,7 @@ img.logo { height: auto; border-radius: 50%; }
 //
 //   calma    pantalla de inicio: arpegios tranquilos
 //   aventura mientras se arma el pedido: ritmo de aventura
+//   trepada  el juego escondido FATBOY KID
 //
 // Cada voz es una cadena de pasos (corcheas): una nota ("A4", "C#5", "Bb3"),
 // "-" sostiene la nota anterior, "." es silencio. "k" = bombo, "h" = platillo.
@@ -332,6 +333,39 @@ const TRACKS = {
           k  h  .  h  k  h  .  h   k  h  .  h  k  h  k  h
           k  h  .  h  k  h  .  h   k  h  .  h  k  h  k  h
           k  h  .  h  k  h  .  h   k  h  .  h  k  k  k  h`,
+      },
+    ],
+  },
+  // Juego escondido FATBOY KID: rápida y saltarina.
+  trepada: {
+    bpm: 150,
+    voices: [
+      {
+        wave: 'square',
+        vol: 0.06,
+        notes: `
+          G4 .  B4 D5 G5 -  D5 B4  C5 -  E5 -  G5 -  E5 C5
+          D5 .  F#5 A5 D6 - A5 F#5 G5 -  -  -  .  .  D5 .
+          E5 .  G5 B5 E6 -  B5 G5  C5 -  E5 G5 C6 -  B5 A5
+          G5 -  D5 -  B4 -  D5 -   A4 -  B4 C5 D5 -  -  .`,
+      },
+      {
+        wave: 'triangle',
+        vol: 0.14,
+        notes: `
+          G2 G3 G2 G3 G2 G3 G2 G3  C2 C3 C2 C3 C2 C3 C2 C3
+          D2 D3 D2 D3 D2 D3 D2 D3  G2 G3 G2 G3 G2 G3 G2 G3
+          E2 E3 E2 E3 E2 E3 E2 E3  C2 C3 C2 C3 A1 A2 A1 A2
+          G2 G3 G2 G3 D2 D3 D2 D3  D2 D3 D2 D3 D2 D3 F#2 F#3`,
+      },
+      {
+        wave: 'drums',
+        vol: 0.12,
+        notes: `
+          k  .  h  .  k  k  h  .   k  .  h  .  k  k  h  h
+          k  .  h  .  k  k  h  .   k  .  h  .  k  k  h  h
+          k  .  h  .  k  k  h  .   k  .  h  .  k  k  h  h
+          k  .  h  .  k  k  h  .   k  k  h  k  k  k  k  h`,
       },
     ],
   },
