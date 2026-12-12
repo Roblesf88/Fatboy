@@ -27,6 +27,7 @@ export const MAX_GAS = 9;
 export const EXIT_IDLE_MS = 20_000;
 const FART_COOLDOWN = 0.12;
 export const FARTS_PER_JUMP = 2; // pedos en el aire por salto
+export const LIVES = 3;
 export const JUMP_POWER = 315; // salto normal con ARRIBA (sin pedo)
 const PX_PER_METER = 10;
 
@@ -75,7 +76,9 @@ function makePlayer(id, x, y = 0) {
     puff: 0,
     airFarts: 0,
     eaten: 0,
-    out: 0, // segundos para volver después de caerse (2P)
+    out: 0, // segundos para volver después de caerse
+    lives: LIVES,
+    dead: false,
     nag: -9,
   };
 }
@@ -231,6 +234,7 @@ function stepPlayer(world, p, { held, pressed }, dt) {
   p.x = Math.max(PLAY_L + w / 2, Math.min(PLAY_R - w / 2, p.x));
 
   // Aterrizar (las plataformas se atraviesan desde abajo).
+  const falling = p.vy > 0;
   p.onGround = false;
   p.on = null;
   if (p.vy >= 0) {
@@ -262,17 +266,51 @@ function stepPlayer(world, p, { held, pressed }, dt) {
     }
   }
 
-  // Brócoli: si te toca, te saca pedos.
+  // Brócoli: si le caés encima, lo aplastás; si te toca, perdés una vida.
   for (const e of world.enemies) {
-    if (p.hurt <= 0 && overlaps(p.x - w / 2, p.y - h, w, h, e.x, e.plat.y - 12, 10, 12)) {
-      p.hurt = 1.4;
-      p.gas = Math.max(0, p.gas - 2);
+    if (e.dead || !overlaps(p.x - w / 2, p.y - h, w, h, e.x, e.plat.y - 12, 10, 12)) continue;
+    if (falling && prevY <= e.plat.y - 12 + 5) {
+      e.dead = true;
+      p.vy = -260;
+      p.onGround = false;
+      p.on = null;
+      p.airFarts = 0;
+      world.events.push('stomp');
+      popup(world, e.x + 5, e.plat.y - 20, '¡CHAU BRÓCOLI!', '#5fd34a');
+    } else if (p.hurt <= 0) {
       p.vy = -170;
       p.vx = (p.x < e.x + 5 ? -1 : 1) * 160;
-      world.events.push('hurt');
-      popup(world, p.x, p.y - h - 10, '¡PUAJ, VERDURA!', '#5fd34a');
+      loseLife(world, p, 'broccoli');
     }
   }
+  world.enemies = world.enemies.filter((e) => !e.dead);
+}
+
+/** Pierde una vida. Si se cayó, vuelve sobre una plataforma de la pantalla. */
+function loseLife(world, p, reason) {
+  p.lives -= 1;
+  world.events.push('hurt');
+  if (p.lives <= 0) {
+    p.dead = true;
+    p.out = 0;
+    popup(world, p.x, p.y - 40, `¡${p.id}P SIN VIDAS!`, SHIRTS[p.id]);
+    return;
+  }
+  if (reason === 'fall') p.out = 1.5;
+  else {
+    p.hurt = 2;
+    popup(world, p.x, p.y - 40, '¡PUAJ, VERDURA! −1 VIDA', '#5fd34a');
+  }
+}
+
+// Plataforma para volver: la más cercana a la mitad de la pantalla.
+function respawn(world, p) {
+  const mid = world.camTop + VIEW_H * 0.5;
+  const plats = world.platforms.filter((q) => q.y > world.camTop + 40 && q.y < world.camTop + VIEW_H - 40);
+  const plat = plats.sort((a, b) => Math.abs(a.y - mid) - Math.abs(b.y - mid))[0];
+  const x = plat ? plat.x + plat.w / 2 : (PLAY_L + PLAY_R) / 2;
+  Object.assign(p, { x, y: plat ? plat.y : mid, vx: 0, vy: 0, hurt: 2.5, airFarts: 0, onGround: Boolean(plat), on: plat ?? null });
+  popup(world, p.x, p.y - 34, `${p.lives} ${p.lives === 1 ? 'VIDA' : 'VIDAS'}`, SHIRTS[p.id]);
 }
 
 /**
@@ -301,16 +339,13 @@ export function stepWorld(world, controls, dt) {
     }
   }
 
-  const active = () => world.players.filter((p) => p.out <= 0);
+  const active = () => world.players.filter((p) => p.out <= 0 && !p.dead);
   for (const p of world.players) {
+    if (p.dead) continue;
     if (p.out > 0) {
-      // Se cayó: vuelve al lado del compañero.
+      // Se cayó: vuelve en una plataforma de la pantalla.
       p.out -= dt;
-      const buddy = active()[0];
-      if (p.out <= 0 && buddy) {
-        Object.assign(p, { x: buddy.x, y: buddy.y - 40, vx: 0, vy: 0, hurt: 2, airFarts: 0 });
-        popup(world, p.x, p.y - 30, '¡VOLVIÓ!', SHIRTS[p.id]);
-      } else if (p.out <= 0) p.out = 0.1;
+      if (p.out <= 0) respawn(world, p);
       continue;
     }
     stepPlayer(world, p, controls[p.id - 1] ?? NO_INPUT, dt);
@@ -339,17 +374,14 @@ export function stepWorld(world, controls, dt) {
   }
   world.popups = world.popups.filter((t) => t.life > 0);
 
-  // Se cayó por abajo de la pantalla. Con 2P vuelve si el otro sigue.
-  for (const p of alive) {
-    if (p.y - bodySize(p.gas).h <= world.camTop + VIEW_H + 10) continue;
-    if (alive.filter((q) => q.out <= 0).length > 1) {
-      p.out = 3;
-      p.gas = 0;
-      world.events.push('hurt');
-    } else {
-      world.over = true;
-      world.events.push('over');
-    }
+  // Se cayó por abajo de la pantalla: pierde una vida.
+  for (const p of active()) {
+    if (p.y - bodySize(p.gas).h > world.camTop + VIEW_H + 10) loseLife(world, p, 'fall');
+  }
+  // Sin vidas los dos (o el único): se termina.
+  if (world.players.every((p) => p.dead)) {
+    world.over = true;
+    world.events.push('over');
   }
   return world;
 }
@@ -572,11 +604,22 @@ function drawBackground(ctx, world) {
   }
 }
 
+function drawHeart(ctx, x, y, on) {
+  ctx.fillStyle = on ? C.pink : '#3a2f55';
+  ctx.fillRect(x - 3, y - 2, 2, 2);
+  ctx.fillRect(x + 1, y - 2, 2, 2);
+  ctx.fillRect(x - 4, y - 1, 8, 2);
+  ctx.fillRect(x - 3, y + 1, 6, 1);
+  ctx.fillRect(x - 2, y + 2, 4, 1);
+  ctx.fillRect(x - 1, y + 3, 2, 1);
+}
+
 function drawGasMeter(ctx, cx, top, p, label, color) {
   text(ctx, label, cx, top, 11, color, 'center', null);
+  for (let i = 0; i < LIVES; i++) drawHeart(ctx, cx - 12 + i * 12, top + 8, p && i < p.lives);
   const gas = p ? p.gas : 0;
   for (let i = 0; i < MAX_GAS; i++) {
-    const y = top + 14 + (MAX_GAS - 1 - i) * 13;
+    const y = top + 26 + (MAX_GAS - 1 - i) * 13;
     ctx.fillStyle = '#1c1730';
     ctx.fillRect(cx - 18, y - 6, 36, 12);
     if (i < gas) drawBurger(ctx, cx, y, 0.85);
@@ -599,19 +642,19 @@ function drawPanels(ctx, world, record) {
   text(ctx, 'FATBOY', 60, 26, 20, C.yellow);
   text(ctx, '¡A LA CIMA!', 60, 44, 12, C.cyan, 'center', C.purple);
   drawGasMeter(ctx, 60, 70, p1, '1P · PEDOS', '#ff6b6b');
-  if (p1 && p1.gas === 0 && blink) text(ctx, '¡VACÍO!', 60, 200, 10, C.cyan, 'center', null);
-  text(ctx, '▲ SALTAR', 60, 226, 9, C.cyan, 'center', null);
-  text(ctx, 'BOTÓN 1 EN EL AIRE:', 60, 240, 8, C.yellow, 'center', null);
-  text(ctx, '¡PEDO-SALTO!', 60, 252, 9, C.yellow, 'center', null);
+  if (p1?.dead) text(ctx, 'SIN VIDAS', 60, 220, 10, C.pink, 'center', null);
+  else if (p1 && p1.gas === 0 && blink) text(ctx, '¡VACÍO!', 60, 220, 10, C.cyan, 'center', null);
+  text(ctx, '▲ SALTAR', 60, 240, 9, C.cyan, 'center', null);
+  text(ctx, 'BOTÓN 1 EN EL AIRE: ¡PEDO!', 60, 254, 7, C.yellow, 'center', null);
 
   // Derecha: altura, récord y la panza del 2P.
   text(ctx, 'ALTURA', 420, 24, 11, '#fff', 'center', null);
   text(ctx, `${meters(world)} M`, 420, 48, 22, C.yellow);
   text(ctx, `RÉCORD ${Math.max(record, meters(world))} M`, 420, 66, 10, C.pink, 'center', null);
   if (p2) {
-    drawGasMeter(ctx, 420, 90, p2, '2P · PEDOS', '#6b9bff');
-    if (p2.out > 0) text(ctx, 'VOLVIENDO…', 420, 222, 9, C.cyan, 'center', null);
-    else if (p2.gas === 0 && blink) text(ctx, '¡VACÍO!', 420, 222, 10, C.cyan, 'center', null);
+    drawGasMeter(ctx, 420, 80, p2, '2P · PEDOS', '#6b9bff');
+    if (p2.dead) text(ctx, 'SIN VIDAS', 420, 228, 10, C.pink, 'center', null);
+    else if (p2.gas === 0 && blink) text(ctx, '¡VACÍO!', 420, 228, 10, C.cyan, 'center', null);
   } else {
     text(ctx, '2P', 420, 120, 26, '#6b9bff', 'center', C.ink);
     if (blink) text(ctx, 'APRETÁ TU BOTÓN', 420, 140, 9, '#fff', 'center', null);
@@ -640,7 +683,7 @@ export function drawWorld(ctx, world, record) {
   }
   ctx.globalAlpha = 1;
   const two = world.players.length > 1;
-  for (const p of world.players) if (p.out <= 0) drawLumberjack(ctx, p, p.y - camTop, world.time, two);
+  for (const p of world.players) if (p.out <= 0 && !p.dead) drawLumberjack(ctx, p, p.y - camTop, world.time, two);
   for (const t of world.popups) {
     ctx.globalAlpha = Math.max(0, Math.min(1, t.life * 2));
     text(ctx, t.text, Math.max(PLAY_L + 40, Math.min(PLAY_R - 40, t.x)), t.y - camTop, 10, t.color, 'center', C.ink);
@@ -736,6 +779,10 @@ function createGameSounds(win) {
     burp() {
       tone(130, 75, 0, 0.32, 'sawtooth', 0.18);
       hiss(400, 200, 0, 0.3, 0.2);
+    },
+    stomp() {
+      tone(200, 900, 0, 0.12, 'square', 0.14);
+      hiss(1500, 400, 0, 0.12, 0.2);
     },
     hurt() {
       tone(420, 140, 0, 0.25, 'square', 0.16);
@@ -894,12 +941,12 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
     const blink = Math.floor(Date.now() / 450) % 2 === 0;
     if (mode === 'title') {
       drawCard(ctx, [
-        ['¡NIVEL SECRETO!', 72, 12, C.cyan],
+        ['¡NIVEL SECRETO! · 3 VIDAS', 72, 12, C.cyan],
         ['FATBOY ¡A LA CIMA!', 100, 24, C.yellow, C.pink],
         ['▲ SALTÁ · EN EL AIRE, BOTÓN 1 = ¡PEDO-SALTO!', 122, 8, '#fff'],
         ['CADA BURGER ES UN PEDO: MÁS BURGERS, MÁS FUERTE', 136, 8, '#fff'],
         ['SIN BURGERS... ¡NO HAY PEDOS!', 150, 9, C.cyan],
-        ['¡CUIDADO CON EL BRÓCOLI!', 164, 9, C.green],
+        ['BRÓCOLI: SI TE TOCA, PERDÉS UNA VIDA · ¡SALTALE ENCIMA!', 164, 7, C.green],
         ['2 JUGADORES: EL 2P APRETÁ SU BOTÓN', 180, 8, '#6b9bff'],
         [blink ? 'BOTÓN 1 PARA EMPEZAR' : '', 202, 13, C.yellow, C.pink],
         ['BOTÓN 2: SALIR', 214, 8, '#aaa'],
@@ -913,7 +960,7 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
       ]);
     } else if (mode === 'over') {
       drawCard(ctx, [
-        ['¡SE TE ACABÓ EL AIRE!', 82, 16, C.cyan],
+        ['¡SIN VIDAS!', 82, 16, C.cyan],
         [`${meters(world)} METROS`, 118, 30, C.yellow, C.pink],
         [`${world.eaten} BURGERS COMIDAS`, 140, 11, '#fff'],
         [newRecord ? (blink ? '¡NUEVO RÉCORD!' : '') : `RÉCORD: ${record} M`, 160, 12, C.pink],
