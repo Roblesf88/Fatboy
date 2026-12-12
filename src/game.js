@@ -1,16 +1,20 @@
-// Juego escondido "FATBOY KID": un pibe que sube a puro pedo.
+// Juego escondido "FATBOY ¡A LA CIMA!": el leñador FATBOY sube a puro pedo.
 //
-// Plataformas verticales: el pibe come burgers, se pone más gordo y cada
-// pedo lo impulsa hacia arriba. Sin burgers no hay pedos (y no salta).
+// Plataformas verticales: salta con ARRIBA y, en el aire, cada pedo lo
+// impulsa más. Come burgers, se pone más gordo y tiene más pedos. Sin
+// burgers no hay pedos (solo el salto normal).
 // Cuantas más comió, más fuerte es el pedo. Cada pedo lo desinfla un poco.
-// Si se cae por abajo de la pantalla, se termina.
+// Si se cae por abajo de la pantalla, se termina (con 2P, vuelve si el otro sigue).
 //
 // Todo es original: dibujos hechos con código, sonidos sintetizados en el
 // momento y música en music.js (pista "trepada").
 //
 //   Palanca ◀ ▶   caminar
-//   Botón 1 (o ▲) ¡pedo-salto! Un segundo toque en el aire = doble pedo
+//   Palanca ▲     saltar (sin pedo, desde una plataforma)
+//   Botón 1       en el aire: ¡pedo-salto! (hasta 2 por salto)
 //   Botón 2       pausa / salir
+//   2P (W A S D, F, G o el segundo joystick): se suma con su botón 1.
+//   1P camisa roja, 2P camisa azul.
 //
 // Se vuelve solo al inicio del kiosco tras EXIT_IDLE_MS sin tocar nada.
 
@@ -22,7 +26,8 @@ export const GRAVITY = 900;
 export const MAX_GAS = 9;
 export const EXIT_IDLE_MS = 20_000;
 const FART_COOLDOWN = 0.12;
-export const FARTS_PER_JUMP = 2; // pedo desde el piso + uno más en el aire
+export const FARTS_PER_JUMP = 2; // pedos en el aire por salto
+export const JUMP_POWER = 315; // salto normal con ARRIBA (sin pedo)
 const PX_PER_METER = 10;
 
 /** Impulso del pedo según cuántas burgers tiene en la panza. */
@@ -35,9 +40,9 @@ export function walkSpeed(gas) {
   return Math.max(55, 120 - gas * 7);
 }
 
-/** Tamaño del pibe: crece con cada burger. */
+/** Tamaño del leñador: crece con cada burger. */
 export function bodySize(gas) {
-  return { w: 10 + gas * 3, h: 17 + gas * 1.1 };
+  return { w: 13 + gas * 3, h: 25 + gas * 1.2 };
 }
 
 // Números al azar repetibles (para que los tests sean siempre iguales).
@@ -52,12 +57,36 @@ function rng(seed) {
   };
 }
 
-export function createWorld(seed = Date.now()) {
+export const SHIRTS = { 1: '#c8282d', 2: '#2a5bd7' }; // 1P camisa roja, 2P azul
+
+function makePlayer(id, x, y = 0) {
+  return {
+    id,
+    x,
+    y,
+    vx: 0,
+    vy: 0,
+    onGround: y === 0,
+    on: null,
+    gas: 0,
+    face: id === 2 ? -1 : 1,
+    hurt: 0,
+    cooldown: 0,
+    puff: 0,
+    airFarts: 0,
+    eaten: 0,
+    out: 0, // segundos para volver después de caerse (2P)
+    nag: -9,
+  };
+}
+
+export function createWorld(seed = Date.now(), players = 1) {
+  const mid = (PLAY_L + PLAY_R) / 2;
   const world = {
     rand: rng(seed),
     time: 0,
     over: false,
-    player: { x: (PLAY_L + PLAY_R) / 2, y: 0, vx: 0, vy: 0, onGround: true, gas: 0, face: 1, hurt: 0, cooldown: 0, puff: 0, airFarts: 0 },
+    players: [makePlayer(1, players === 2 ? mid - 30 : mid)],
     platforms: [{ x: PLAY_L, y: 0, w: PLAY_R - PLAY_L, vx: 0, floor: true }],
     burgers: [],
     enemies: [],
@@ -68,11 +97,23 @@ export function createWorld(seed = Date.now()) {
     nextY: -42,
     best: 0, // altura máxima en px
     eaten: 0,
-    emptyNag: 0,
   };
-  // Tres burgers en el piso para arrancar.
-  for (const dx of [-60, 0, 60]) world.burgers.push({ x: world.player.x + dx, y: -6 });
+  if (players === 2) world.players.push(makePlayer(2, mid + 30));
+  // Burgers en el piso para arrancar.
+  for (const dx of [-80, -40, 40, 80]) world.burgers.push({ x: mid + dx, y: -6 });
   generate(world);
+  return world;
+}
+
+/** Se suma el jugador 2 en medio de la partida (aparece al lado del 1P). */
+export function addPlayer2(world) {
+  if (world.players.some((p) => p.id === 2)) return world;
+  const p1 = world.players[0];
+  const p2 = makePlayer(2, Math.min(PLAY_R - 20, p1.x + 20), p1.y - 30);
+  p2.hurt = 1.5;
+  world.players.push(p2);
+  world.events.push('join');
+  popup(world, p2.x, p2.y - 30, '¡LLEGÓ EL 2P!', SHIRTS[2]);
   return world;
 }
 
@@ -88,18 +129,18 @@ function generate(world) {
     const moving = height > 700 && rand() < Math.min(0.45, height / 6000);
     const plat = { x, y, w, vx: moving ? (rand() < 0.5 ? -1 : 1) * (25 + rand() * 25) : 0 };
     world.platforms.push(plat);
-    // Burger arriba de la plataforma (cada vez un poco menos).
+    // Burger arriba de la plataforma (casi siempre).
     if (rand() < Math.max(0.7, 0.95 - height / 8000)) {
       plat.burger = { x: x + w / 2, y: y - 6, plat };
       world.burgers.push(plat.burger);
     }
-    // A veces una burger flotando en el aire.
+    // Burgers flotando en el aire.
     if (rand() < 0.35) world.burgers.push({ x: PLAY_L + 12 + rand() * (PLAY_R - PLAY_L - 24), y: y + 22 });
     // Brócoli caminando en plataformas anchas, más arriba.
     if (height > 450 && w > 46 && !moving && rand() < Math.min(0.3, height / 5000)) {
       world.enemies.push({ plat, x: x + 8, vx: 22 + rand() * 14 });
     }
-    world.nextY -= 38 + rand() * 12 + Math.min(14, height / 300);
+    world.nextY -= 38 + rand() * 12 + Math.min(16, height / 250);
   }
   // Lo que quedó muy abajo se borra.
   const bottom = world.camTop + VIEW_H + 60;
@@ -112,25 +153,41 @@ function popup(world, x, y, text, color = '#ffc21a') {
   world.popups.push({ x, y, text, color, life: 1 });
 }
 
-function fart(world) {
-  const p = world.player;
+function nag(world, p, text) {
+  if (world.time - p.nag < 1.2) return;
+  p.nag = world.time;
+  popup(world, p.x, p.y - 34, text, '#3fd8ff');
+}
+
+// Salto normal con ARRIBA: sin pedo, solo desde una plataforma.
+function jump(world, p) {
+  if (!p.onGround) return;
+  p.vy = -JUMP_POWER;
+  p.onGround = false;
+  p.on = null;
+  p.airFarts = 0;
+  world.events.push('jump');
+}
+
+// Pedo-salto con el BOTÓN 1: solo en el aire, para saltar más.
+function fart(world, p) {
   if (p.cooldown > 0) return;
+  if (p.onGround) {
+    nag(world, p, '¡PRIMERO SALTÁ CON ▲!');
+    return;
+  }
   if (p.gas <= 0) {
     world.events.push('empty');
-    if (world.time - world.emptyNag > 1.2) {
-      popup(world, p.x, p.y - 30, '¡SIN PEDOS! COMÉ UNA BURGER', '#3fd8ff');
-      world.emptyNag = world.time;
-    }
+    nag(world, p, '¡SIN PEDOS! COMÉ UNA BURGER');
     p.cooldown = FART_COOLDOWN;
     return;
   }
   if (p.airFarts >= FARTS_PER_JUMP) return;
-  // El segundo pedo en el aire suma al impulso que ya traía (llega más lejos).
+  // Cada pedo suma al impulso que ya traía (llega más lejos).
   p.vy = Math.min(p.vy, 0) * 0.45 - fartPower(p.gas);
   p.airFarts += 1;
   world.events.push({ fart: p.gas });
   p.gas -= 1;
-  p.onGround = false;
   p.cooldown = FART_COOLDOWN;
   p.puff = 0.25;
   for (let i = 0; i < 5 + p.gas; i++) {
@@ -146,39 +203,24 @@ function fart(world) {
 }
 
 const overlaps = (ax, ay, aw, ah, bx, by, bw, bh) => ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+const NO_INPUT = { held: new Set(), pressed: [] };
 
-/**
- * Avanza el mundo `dt` segundos.
- * @param {Set<string>} held  entradas mantenidas ('left', 'right')
- * @param {string[]} pressed  entradas recién presionadas
- */
-export function stepWorld(world, held, pressed, dt) {
-  if (world.over) return world;
-  const p = world.player;
-  world.time += dt;
+function stepPlayer(world, p, { held, pressed }, dt) {
   p.cooldown = Math.max(0, p.cooldown - dt);
   p.hurt = Math.max(0, p.hurt - dt);
   p.puff = Math.max(0, p.puff - dt);
 
-  for (const input of pressed) if (input === 'confirm' || input === 'up') fart(world);
+  for (const input of pressed) {
+    if (input === 'up') jump(world, p);
+    else if (input === 'confirm') fart(world, p);
+  }
 
   // Caminar (también se maneja un poco en el aire).
   const dir = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
   if (dir) p.face = dir;
   const target = dir * walkSpeed(p.gas);
   p.vx += (target - p.vx) * Math.min(1, dt * (p.onGround ? 14 : 6));
-
-  // Plataformas que se mueven.
-  for (const plat of world.platforms) {
-    if (!plat.vx) continue;
-    plat.x += plat.vx * dt;
-    if (plat.x < PLAY_L + 2 || plat.x + plat.w > PLAY_R - 2) {
-      plat.vx = -plat.vx;
-      plat.x = Math.max(PLAY_L + 2, Math.min(PLAY_R - 2 - plat.w, plat.x));
-    }
-    if (plat.burger && !plat.burger.eaten) plat.burger.x = plat.x + plat.w / 2;
-    if (p.onGround && p.on === plat) p.x += plat.vx * dt;
-  }
+  if (p.onGround && p.on?.vx) p.x += p.on.vx * dt;
 
   // Gravedad y movimiento.
   const prevY = p.y;
@@ -209,6 +251,7 @@ export function stepWorld(world, held, pressed, dt) {
     if (b.eaten || !overlaps(p.x - w / 2, p.y - h, w, h, b.x - 7, b.y - 6, 14, 12)) continue;
     b.eaten = true;
     world.eaten += 1;
+    p.eaten += 1;
     if (p.gas >= MAX_GAS) {
       world.events.push('burp');
       popup(world, b.x, b.y - 12, '¡PANZA LLENA!', '#ff3fa4');
@@ -219,13 +262,8 @@ export function stepWorld(world, held, pressed, dt) {
     }
   }
 
-  // Brócoli: camina y si te toca, te saca pedos.
+  // Brócoli: si te toca, te saca pedos.
   for (const e of world.enemies) {
-    e.x += e.vx * dt;
-    if (e.x < e.plat.x + 2 || e.x > e.plat.x + e.plat.w - 12) {
-      e.vx = -e.vx;
-      e.x = Math.max(e.plat.x + 2, Math.min(e.plat.x + e.plat.w - 12, e.x));
-    }
     if (p.hurt <= 0 && overlaps(p.x - w / 2, p.y - h, w, h, e.x, e.plat.y - 12, 10, 12)) {
       p.hurt = 1.4;
       p.gas = Math.max(0, p.gas - 2);
@@ -235,10 +273,54 @@ export function stepWorld(world, held, pressed, dt) {
       popup(world, p.x, p.y - h - 10, '¡PUAJ, VERDURA!', '#5fd34a');
     }
   }
+}
 
-  // Cámara: sigue al pibe hacia arriba y, después de arrancar, sube sola.
-  world.best = Math.max(world.best, -p.y);
-  const follow = p.y - VIEW_H * 0.55;
+/**
+ * Avanza el mundo `dt` segundos.
+ * @param {{held:Set<string>, pressed:string[]}[]} controls  uno por jugador (1P, 2P)
+ */
+export function stepWorld(world, controls, dt) {
+  if (world.over) return world;
+  world.time += dt;
+
+  // Plataformas que se mueven y brócolis que caminan.
+  for (const plat of world.platforms) {
+    if (!plat.vx) continue;
+    plat.x += plat.vx * dt;
+    if (plat.x < PLAY_L + 2 || plat.x + plat.w > PLAY_R - 2) {
+      plat.vx = -plat.vx;
+      plat.x = Math.max(PLAY_L + 2, Math.min(PLAY_R - 2 - plat.w, plat.x));
+    }
+    if (plat.burger && !plat.burger.eaten) plat.burger.x = plat.x + plat.w / 2;
+  }
+  for (const e of world.enemies) {
+    e.x += e.vx * dt;
+    if (e.x < e.plat.x + 2 || e.x > e.plat.x + e.plat.w - 12) {
+      e.vx = -e.vx;
+      e.x = Math.max(e.plat.x + 2, Math.min(e.plat.x + e.plat.w - 12, e.x));
+    }
+  }
+
+  const active = () => world.players.filter((p) => p.out <= 0);
+  for (const p of world.players) {
+    if (p.out > 0) {
+      // Se cayó: vuelve al lado del compañero.
+      p.out -= dt;
+      const buddy = active()[0];
+      if (p.out <= 0 && buddy) {
+        Object.assign(p, { x: buddy.x, y: buddy.y - 40, vx: 0, vy: 0, hurt: 2, airFarts: 0 });
+        popup(world, p.x, p.y - 30, '¡VOLVIÓ!', SHIRTS[p.id]);
+      } else if (p.out <= 0) p.out = 0.1;
+      continue;
+    }
+    stepPlayer(world, p, controls[p.id - 1] ?? NO_INPUT, dt);
+  }
+
+  // Cámara: sigue al más alto y, después de arrancar, sube sola.
+  const alive = active();
+  const top = alive.length ? Math.min(...alive.map((p) => p.y)) : world.camTop + VIEW_H;
+  world.best = Math.max(world.best, -top);
+  const follow = top - VIEW_H * 0.55;
   if (follow < world.camTop) world.camTop += (follow - world.camTop) * Math.min(1, dt * 5);
   if (world.best > 40) world.camTop -= Math.min(26, 7 + world.best / 160) * dt;
   generate(world);
@@ -257,10 +339,17 @@ export function stepWorld(world, held, pressed, dt) {
   }
   world.popups = world.popups.filter((t) => t.life > 0);
 
-  // Se cayó por abajo de la pantalla.
-  if (p.y - h > world.camTop + VIEW_H + 10) {
-    world.over = true;
-    world.events.push('over');
+  // Se cayó por abajo de la pantalla. Con 2P vuelve si el otro sigue.
+  for (const p of alive) {
+    if (p.y - bodySize(p.gas).h <= world.camTop + VIEW_H + 10) continue;
+    if (alive.filter((q) => q.out <= 0).length > 1) {
+      p.out = 3;
+      p.gas = 0;
+      world.events.push('hurt');
+    } else {
+      world.over = true;
+      world.events.push('over');
+    }
   }
   return world;
 }
@@ -303,56 +392,112 @@ export function drawBurger(ctx, x, y, s = 1) {
   for (const [dx, dy] of [[-3, -3.5], [0, -4.5], [3, -3], [-1, -2]]) ctx.fillRect(x + dx * s, y + dy * s, 1.2 * s, 0.8 * s);
 }
 
-function drawKid(ctx, p, sy, time) {
+// El leñador FATBOY: barba, anteojos, camisa a cuadros (roja 1P, azul 2P),
+// tiradores, delantal, jean y botas. La panza crece con cada burger.
+function drawLumberjack(ctx, p, sy, time, showTag) {
   const { w, h } = bodySize(p.gas);
-  if (p.hurt > 0 && Math.floor(time * 16) % 2) return; // parpadea al golpearse
+  if (p.hurt > 0 && Math.floor(time * 16) % 2) return; // parpadea
   const x = p.x;
+  const f = p.face;
   const feet = sy;
+  const shirt = SHIRTS[p.id];
+  const check = p.id === 2 ? '#0d1f4a' : '#3a0d10';
   const walking = p.onGround && Math.abs(p.vx) > 10;
   const step = walking ? Math.sin(time * 18) * 2 : 0;
-  // piernas y zapatillas
-  ctx.fillStyle = '#2a3a8f';
-  ctx.fillRect(x - w / 4 - 1.5, feet - 5 + Math.max(0, step), 3, 5 - Math.max(0, step));
-  ctx.fillRect(x + w / 4 - 1.5, feet - 5 + Math.max(0, -step), 3, 5 - Math.max(0, -step));
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(x - w / 4 - 2.5 + p.face, feet - 1.5, 4, 1.5);
-  ctx.fillRect(x + w / 4 - 2.5 + p.face, feet - 1.5, 4, 1.5);
-  // panza (remera blanca con la F rosa)
-  const bodyH = h - 11;
-  const cy = feet - 4 - bodyH / 2;
-  ellipse(ctx, x, cy, w / 2, bodyH / 2, '#fff');
-  ellipse(ctx, x, cy + bodyH * 0.18, w / 2 - 1, bodyH * 0.3, '#e8e8f0');
-  ctx.fillStyle = C.pink;
-  ctx.font = `${Math.round(5 + p.gas * 0.4)}px ${FONT}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('F', x + p.face * 1, cy);
-  // brazos
-  ctx.fillStyle = C.skin;
-  const armUp = p.onGround ? 0 : 3;
-  ctx.fillRect(x - w / 2 - 1.5, cy - 1 - armUp, 2.5, 4);
-  ctx.fillRect(x + w / 2 - 1, cy - 1 - armUp, 2.5, 4);
-  // cabeza
-  const hy = feet - h + 5;
-  ellipse(ctx, x, hy, 5 + p.gas * 0.45, 5 + p.gas * 0.15, C.skin);
-  // cachetes
-  ellipse(ctx, x + p.face * 2.5, hy + 1.5, 1.4 + (p.puff > 0 ? 1 : 0), 1.1, '#ff8fb8');
-  // ojos (cerrados con fuerza al tirar un pedo)
-  ctx.fillStyle = C.ink;
-  if (p.puff > 0) {
-    ctx.fillRect(x + p.face * 1 - 1, hy - 1, 2, 0.8);
-    ctx.fillRect(x + p.face * 3.5 - 1, hy - 1, 2, 0.8);
-  } else {
-    ctx.fillRect(x + p.face * 1 - 0.5, hy - 1.5, 1.2, 1.6);
-    ctx.fillRect(x + p.face * 3.5 - 0.5, hy - 1.5, 1.2, 1.6);
+  const legH = 5;
+  // jean y botas
+  for (const [lx, s] of [[x - w / 4, Math.max(0, step)], [x + w / 4, Math.max(0, -step)]]) {
+    ctx.fillStyle = '#4a6fa5';
+    ctx.fillRect(lx - 2, feet - legH - 3 + s, 4, legH - s);
+    ctx.fillStyle = '#6b3a1e';
+    ctx.fillRect(lx - 2.5 + f * 0.5, feet - 3, 5, 3);
   }
-  // gorra rosa con visera celeste
-  ctx.fillStyle = C.pink;
+  // torso: camisa a cuadros
+  const bodyH = h - 14;
+  const cy = feet - legH - 3 - bodyH / 2 + 2;
+  ctx.save();
   ctx.beginPath();
-  ctx.ellipse(x, hy - 2.5, 5.5 + p.gas * 0.45, 3.5, 0, Math.PI, 0);
+  ctx.ellipse(x, cy, w / 2, bodyH / 2, 0, 0, Math.PI * 2);
+  ctx.fillStyle = shirt;
   ctx.fill();
-  ctx.fillStyle = C.cyan;
-  ctx.fillRect(p.face > 0 ? x + 2 : x - 8, hy - 3, 6, 1.6);
+  ctx.clip();
+  ctx.fillStyle = check;
+  ctx.globalAlpha = 0.55;
+  for (let gx = x - w / 2; gx < x + w / 2; gx += 4) ctx.fillRect(gx, cy - bodyH / 2, 1.6, bodyH);
+  for (let gy = cy - bodyH / 2; gy < cy + bodyH / 2; gy += 4) ctx.fillRect(x - w / 2, gy, w, 1.6);
+  ctx.globalAlpha = 1;
+  // remera blanca en el cuello
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.moveTo(x - 2.5, cy - bodyH / 2);
+  ctx.lineTo(x + 2.5, cy - bodyH / 2);
+  ctx.lineTo(x, cy - bodyH / 2 + 4);
+  ctx.fill();
+  // delantal FATBOY
+  const apronW = Math.max(7, w * 0.55);
+  ctx.fillStyle = '#c9a57a';
+  ctx.fillRect(x - apronW / 2, cy - 1, apronW, bodyH / 2 + 2);
+  ctx.restore();
+  ctx.fillStyle = '#c9a57a';
+  ctx.fillRect(x - apronW / 2, cy + bodyH / 2 - 1, apronW, 4); // falda del delantal
+  ctx.fillStyle = '#8a5a2b'; // hamburguesita del delantal
+  ctx.fillRect(x - 1.5, cy + 1.5, 3, 1);
+  ctx.fillStyle = '#5fd34a';
+  ctx.fillRect(x - 1.5, cy + 2.5, 3, 0.6);
+  // tiradores
+  ctx.fillStyle = '#8a6a44';
+  ctx.fillRect(x - apronW / 2 + 0.5, cy - bodyH / 2 + 1, 1, bodyH / 2);
+  ctx.fillRect(x + apronW / 2 - 1.5, cy - bodyH / 2 + 1, 1, bodyH / 2);
+  // brazos (mangas a cuadros y manos)
+  const armUp = p.onGround ? 0 : 3;
+  for (const side of [-1, 1]) {
+    const ax = x + side * (w / 2 - 0.5) - 1.5;
+    ctx.fillStyle = shirt;
+    ctx.fillRect(ax, cy - 3 - armUp, 3, 5);
+    ctx.fillStyle = check;
+    ctx.fillRect(ax, cy - 1 - armUp, 3, 0.8);
+    ctx.fillStyle = C.skin;
+    ctx.fillRect(ax + 0.3, cy + 2 - armUp, 2.4, 2);
+  }
+  // cabeza
+  const hr = 5 + p.gas * 0.35;
+  const hy = cy - bodyH / 2 - hr + 2;
+  ellipse(ctx, x, hy, hr, 5.2 + p.gas * 0.15, C.skin);
+  // pelo
+  ctx.fillStyle = '#5a3520';
+  ctx.beginPath();
+  ctx.ellipse(x - f * 0.5, hy - 3, hr - 0.5, 2.6, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillRect(x - hr + 0.5, hy - 3, 1.5, 3);
+  ctx.fillRect(x + hr - 2, hy - 3, 1.5, 3);
+  // barba
+  ctx.fillStyle = '#5a3520';
+  ctx.beginPath();
+  ctx.ellipse(x + f * 0.5, hy + 2.8, hr - 0.3, 4 + p.gas * 0.1, 0, 0, Math.PI);
+  ctx.fill();
+  ctx.fillRect(x - hr + 0.3, hy + 0.5, 1.6, 2.5);
+  ctx.fillRect(x + hr - 1.9, hy + 0.5, 1.6, 2.5);
+  // sonrisa
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(x + f * 1 - 1.5, hy + 2.4, 3, 1);
+  // nariz
+  ellipse(ctx, x + f * 1.6, hy + 0.8, 1.2, 1, '#e89a7c');
+  // anteojos
+  ctx.strokeStyle = '#111';
+  ctx.lineWidth = 0.8;
+  ctx.strokeRect(x + f * 0.2 - 3.8, hy - 1.8, 3.2, 2.4);
+  ctx.strokeRect(x + f * 0.2 + 0.6, hy - 1.8, 3.2, 2.4);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(x + f * 0.2 - 0.6, hy - 1, 1.2, 0.6);
+  // ojos (apretados al tirar un pedo)
+  if (p.puff > 0) {
+    ctx.fillRect(x + f * 0.2 - 3, hy - 0.6, 1.8, 0.6);
+    ctx.fillRect(x + f * 0.2 + 1.4, hy - 0.6, 1.8, 0.6);
+  } else {
+    ctx.fillRect(x + f * 0.2 - 2.6 + f * 0.4, hy - 1, 1, 1.2);
+    ctx.fillRect(x + f * 0.2 + 1.8 + f * 0.4, hy - 1, 1, 1.2);
+  }
+  if (showTag) text(ctx, `${p.id}P`, x, hy - hr - 3, 7, p.id === 2 ? C.cyan : C.pink, 'center', C.ink);
 }
 
 function drawBroccoli(ctx, e, sy, time) {
@@ -427,6 +572,17 @@ function drawBackground(ctx, world) {
   }
 }
 
+function drawGasMeter(ctx, cx, top, p, label, color) {
+  text(ctx, label, cx, top, 11, color, 'center', null);
+  const gas = p ? p.gas : 0;
+  for (let i = 0; i < MAX_GAS; i++) {
+    const y = top + 14 + (MAX_GAS - 1 - i) * 13;
+    ctx.fillStyle = '#1c1730';
+    ctx.fillRect(cx - 18, y - 6, 36, 12);
+    if (i < gas) drawBurger(ctx, cx, y, 0.85);
+  }
+}
+
 function drawPanels(ctx, world, record) {
   ctx.fillStyle = C.ink;
   ctx.fillRect(0, 0, PLAY_L, VIEW_H);
@@ -436,30 +592,34 @@ function drawPanels(ctx, world, record) {
   ctx.fillStyle = C.cyan;
   ctx.fillRect(PLAY_R, 0, 2, VIEW_H);
 
-  // Izquierda: la panza (cuántos pedos quedan).
-  text(ctx, 'FATBOY', 60, 26, 20, C.yellow);
-  text(ctx, 'KID', 60, 44, 16, C.cyan, 'center', C.purple);
-  text(ctx, 'PEDOS', 60, 70, 12, '#fff', 'center', null);
-  const gas = world.player.gas;
-  for (let i = 0; i < MAX_GAS; i++) {
-    const y = 236 - i * 17;
-    ctx.fillStyle = '#1c1730';
-    ctx.fillRect(40, y - 8, 40, 15);
-    if (i < gas) drawBurger(ctx, 60, y, 1);
-  }
-  if (gas === 0 && Math.floor(world.time * 3) % 2) text(ctx, '¡VACÍO!', 60, 258, 11, C.cyan, 'center', null);
+  const [p1, p2] = [1, 2].map((id) => world.players.find((p) => p.id === id));
+  const blink = Math.floor(world.time * 3) % 2;
 
-  // Derecha: altura, récord y burgers.
-  text(ctx, 'ALTURA', 420, 30, 12, '#fff', 'center', null);
-  text(ctx, `${meters(world)} M`, 420, 56, 24, C.yellow);
-  text(ctx, 'RÉCORD', 420, 88, 12, '#fff', 'center', null);
-  text(ctx, `${Math.max(record, meters(world))} M`, 420, 110, 18, C.pink, 'center', C.purple);
-  text(ctx, 'BURGERS', 420, 142, 12, '#fff', 'center', null);
-  drawBurger(ctx, 404, 158, 1);
-  text(ctx, `× ${world.eaten}`, 428, 164, 16, C.yellow, 'center', null);
-  text(ctx, '◀ ▶ CAMINAR', 420, 214, 9, C.cyan, 'center', null);
-  text(ctx, 'BOTÓN 1: ¡PEDO!', 420, 228, 9, C.yellow, 'center', null);
-  text(ctx, 'BOTÓN 2: PAUSA', 420, 242, 9, '#aaa', 'center', null);
+  // Izquierda: título y la panza del 1P.
+  text(ctx, 'FATBOY', 60, 26, 20, C.yellow);
+  text(ctx, '¡A LA CIMA!', 60, 44, 12, C.cyan, 'center', C.purple);
+  drawGasMeter(ctx, 60, 70, p1, '1P · PEDOS', '#ff6b6b');
+  if (p1 && p1.gas === 0 && blink) text(ctx, '¡VACÍO!', 60, 200, 10, C.cyan, 'center', null);
+  text(ctx, '▲ SALTAR', 60, 226, 9, C.cyan, 'center', null);
+  text(ctx, 'BOTÓN 1 EN EL AIRE:', 60, 240, 8, C.yellow, 'center', null);
+  text(ctx, '¡PEDO-SALTO!', 60, 252, 9, C.yellow, 'center', null);
+
+  // Derecha: altura, récord y la panza del 2P.
+  text(ctx, 'ALTURA', 420, 24, 11, '#fff', 'center', null);
+  text(ctx, `${meters(world)} M`, 420, 48, 22, C.yellow);
+  text(ctx, `RÉCORD ${Math.max(record, meters(world))} M`, 420, 66, 10, C.pink, 'center', null);
+  if (p2) {
+    drawGasMeter(ctx, 420, 90, p2, '2P · PEDOS', '#6b9bff');
+    if (p2.out > 0) text(ctx, 'VOLVIENDO…', 420, 222, 9, C.cyan, 'center', null);
+    else if (p2.gas === 0 && blink) text(ctx, '¡VACÍO!', 420, 222, 10, C.cyan, 'center', null);
+  } else {
+    text(ctx, '2P', 420, 120, 26, '#6b9bff', 'center', C.ink);
+    if (blink) text(ctx, 'APRETÁ TU BOTÓN', 420, 140, 9, '#fff', 'center', null);
+    text(ctx, 'PARA SUMARTE', 420, 152, 9, '#fff', 'center', null);
+  }
+  drawBurger(ctx, 404, 240, 1);
+  text(ctx, `× ${world.eaten}`, 428, 246, 14, C.yellow, 'center', null);
+  text(ctx, 'BOTÓN 2: PAUSA', 420, 262, 8, '#aaa', 'center', null);
 }
 
 export function drawWorld(ctx, world, record) {
@@ -479,7 +639,8 @@ export function drawWorld(ctx, world, record) {
     ellipse(ctx, c.x, c.y - camTop, c.r, c.r * 0.8, c.life > 0.6 ? '#b6e86a' : '#7fbf4a');
   }
   ctx.globalAlpha = 1;
-  drawKid(ctx, world.player, world.player.y - camTop, world.time);
+  const two = world.players.length > 1;
+  for (const p of world.players) if (p.out <= 0) drawLumberjack(ctx, p, p.y - camTop, world.time, two);
   for (const t of world.popups) {
     ctx.globalAlpha = Math.max(0, Math.min(1, t.life * 2));
     text(ctx, t.text, Math.max(PLAY_L + 40, Math.min(PLAY_R - 40, t.x)), t.y - camTop, 10, t.color, 'center', C.ink);
@@ -591,6 +752,12 @@ function createGameSounds(win) {
       tone(1319, 1319, 0.07, 0.07, 'square', 0.16);
       tone(1976, 1976, 0.14, 0.2, 'square', 0.14);
     },
+    jump() {
+      tone(300, 620, 0, 0.1, 'square', 0.1);
+    },
+    join() {
+      sounds.start();
+    },
     blip() {
       tone(1320, 1320, 0, 0.035, 'square', 0.12);
     },
@@ -628,8 +795,11 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
   let world = createWorld();
   let newRecord = false;
   let overAt = 0;
-  const held = new Set();
-  let pressed = [];
+  // Controles por jugador: [1P, 2P].
+  const controls = [
+    { held: new Set(), pressed: [] },
+    { held: new Set(), pressed: [] },
+  ];
   let lastInputAt = Date.now();
   let last = null;
   let frame = null;
@@ -640,36 +810,42 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
     onExit();
   }
 
-  function input(name) {
+  function start(players) {
+    mode = 'play';
+    world = createWorld(Date.now(), players);
+    newRecord = false;
+    controls.forEach((c) => (c.pressed = []));
+    sfx.play('start');
+  }
+
+  /** Entrada del panel. `player` 1 o 2 (el 2P se suma con su botón). */
+  function input(name, player = 1) {
     lastInputAt = Date.now();
-    held.add(name);
+    const c = controls[player === 2 ? 1 : 0];
+    c.held.add(name);
     if (mode === 'title') {
-      if (name === 'confirm') {
-        mode = 'play';
-        world = createWorld();
-        sfx.play('start');
-      } else if (name === 'back') exit();
+      if (name === 'confirm') start(player === 2 ? 2 : 1);
+      else if (name === 'back') exit();
     } else if (mode === 'play') {
-      if (name === 'back') {
+      const joined = world.players.some((p) => p.id === player);
+      if (player === 2 && !joined) {
+        if (name === 'confirm') addPlayer2(world);
+      } else if (name === 'back') {
         mode = 'pause';
         sfx.play('blip');
-      } else pressed.push(name);
+      } else c.pressed.push(name);
     } else if (mode === 'pause') {
       if (name === 'confirm') mode = 'play';
       else if (name === 'back') exit();
     } else if (mode === 'over') {
       if (Date.now() - overAt < 900) return; // que no se saltee sin querer
-      if (name === 'confirm') {
-        mode = 'play';
-        world = createWorld();
-        newRecord = false;
-        sfx.play('start');
-      } else if (name === 'back') exit();
+      if (name === 'confirm') start(player === 2 || world.players.length > 1 ? 2 : 1);
+      else if (name === 'back') exit();
     }
   }
 
-  function release(name) {
-    held.delete(name);
+  function release(name, player = 1) {
+    controls[player === 2 ? 1 : 0].held.delete(name);
   }
 
   function playEvents() {
@@ -685,8 +861,8 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
     const dt = last == null ? 0 : Math.min(1 / 30, (t - last) / 1000);
     last = t;
     if (mode === 'play') {
-      stepWorld(world, held, pressed, dt);
-      pressed = [];
+      stepWorld(world, controls, dt);
+      controls.forEach((c) => (c.pressed = []));
       if (world.over) {
         mode = 'over';
         overAt = Date.now();
@@ -702,7 +878,6 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
       playEvents();
       if (newRecord && mode === 'over') setTimeout(() => sfx.play('record'), 900);
     } else if (mode === 'title') {
-      // De fondo, el pibe respira en el piso.
       world.time += dt;
     }
     draw();
@@ -720,12 +895,13 @@ export function createGame({ canvas, win = globalThis, onExit = () => {}, silent
     if (mode === 'title') {
       drawCard(ctx, [
         ['¡NIVEL SECRETO!', 72, 12, C.cyan],
-        ['FATBOY KID', 104, 30, C.yellow, C.pink],
-        ['COMÉ BURGERS: CADA UNA ES UN PEDO', 128, 9, '#fff'],
-        ['CUANTAS MÁS COMÉS, MÁS ALTO VOLÁS', 142, 9, '#fff'],
-        ['SIN BURGERS... ¡NO HAY PEDOS!', 156, 9, C.cyan],
-        ['¡CUIDADO CON EL BRÓCOLI!', 172, 9, C.green],
-        [blink ? 'BOTÓN 1 PARA EMPEZAR' : '', 200, 13, C.yellow, C.pink],
+        ['FATBOY ¡A LA CIMA!', 100, 24, C.yellow, C.pink],
+        ['▲ SALTÁ · EN EL AIRE, BOTÓN 1 = ¡PEDO-SALTO!', 122, 8, '#fff'],
+        ['CADA BURGER ES UN PEDO: MÁS BURGERS, MÁS FUERTE', 136, 8, '#fff'],
+        ['SIN BURGERS... ¡NO HAY PEDOS!', 150, 9, C.cyan],
+        ['¡CUIDADO CON EL BRÓCOLI!', 164, 9, C.green],
+        ['2 JUGADORES: EL 2P APRETÁ SU BOTÓN', 180, 8, '#6b9bff'],
+        [blink ? 'BOTÓN 1 PARA EMPEZAR' : '', 202, 13, C.yellow, C.pink],
         ['BOTÓN 2: SALIR', 214, 8, '#aaa'],
       ]);
     } else if (mode === 'pause') {

@@ -13,7 +13,13 @@ import {
   CHECK_PAUSE_MS,
   IDLE_CANCEL_MS,
 } from '../src/secret.js';
-import { createWorld, stepWorld, fartPower, walkSpeed, MAX_GAS, VIEW_H } from '../src/game.js';
+import { createWorld, stepWorld, fartPower, walkSpeed, addPlayer2, MAX_GAS, VIEW_H, JUMP_POWER } from '../src/game.js';
+
+// Controles del 1P (y opcional 2P) para un paso.
+const ctl = (pressed = [], held = [], pressed2 = []) => [
+  { held: new Set(held), pressed },
+  { held: new Set(), pressed: pressed2 },
+];
 
 // Marca un número tocando el botón 1 y esperando entre dígitos.
 function dial(digits, t = 0) {
@@ -61,51 +67,76 @@ test('código: solo vale un pedido reciente de este kiosco', () => {
   assert.ok(!matchesRecentOrder(null, orders, 'A', now));
 });
 
-test('juego: sin burgers no hay pedos, con más burgers el pedo empuja más', () => {
+test('juego: ARRIBA salta sin pedo; el pedo solo sale en el aire', () => {
   assert.equal(fartPower(0), 0);
   assert.ok(fartPower(MAX_GAS) > fartPower(3) && fartPower(3) > fartPower(1));
   assert.ok(walkSpeed(MAX_GAS) < walkSpeed(0), 'más gordo, más lento');
 
   const w = createWorld(1);
   w.burgers = [];
-  stepWorld(w, new Set(), ['confirm'], 1 / 60);
-  assert.equal(w.player.vy >= 0, true, 'no salta');
-  assert.ok(w.events.includes('empty'));
+  const p = w.players[0];
+  p.gas = 3;
+  stepWorld(w, ctl(['confirm']), 1 / 60);
+  assert.ok(p.vy >= 0, 'en el piso el botón 1 no salta');
+  assert.equal(p.gas, 3);
+  stepWorld(w, ctl(['up']), 1 / 60);
+  assert.ok(p.vy < 0 && p.vy > -JUMP_POWER, 'salto normal');
+  assert.equal(p.gas, 3, 'el salto no gasta pedos');
+  stepWorld(w, ctl(['confirm']), 1 / 60);
+  assert.ok(p.vy < -JUMP_POWER, 'pedo-salto en el aire');
+  assert.equal(p.gas, 2, 'cada pedo lo desinfla');
+});
 
-  const w2 = createWorld(1);
-  w2.burgers = [];
-  w2.player.gas = 4;
-  stepWorld(w2, new Set(), ['confirm'], 1 / 60);
-  assert.ok(w2.player.vy < 0, 'salta');
-  assert.equal(w2.player.gas, 3, 'cada pedo lo desinfla');
+test('juego: sin burgers no hay pedo-salto', () => {
+  const w = createWorld(1);
+  w.burgers = [];
+  stepWorld(w, ctl(['up']), 1 / 60);
+  const vy = w.players[0].vy;
+  stepWorld(w, ctl(['confirm']), 1 / 60);
+  assert.ok(w.players[0].vy >= vy);
+  assert.ok(w.events.includes('empty'));
 });
 
 test('juego: comer una burger engorda y da un pedo', () => {
   const w = createWorld(2);
   const b = w.burgers[0];
-  w.player.x = b.x;
-  stepWorld(w, new Set(), [], 1 / 60);
-  assert.equal(w.player.gas, 1);
+  w.players[0].x = b.x;
+  stepWorld(w, ctl(), 1 / 60);
+  assert.equal(w.players[0].gas, 1);
   assert.equal(w.eaten, 1);
 });
 
 test('juego: caerse por abajo de la pantalla termina la partida', () => {
   const w = createWorld(3);
   w.platforms = [];
-  for (let i = 0; i < 300 && !w.over; i++) stepWorld(w, new Set(), [], 1 / 30);
+  for (let i = 0; i < 300 && !w.over; i++) stepWorld(w, ctl(), 1 / 30);
   assert.ok(w.over);
   assert.ok(w.events.includes('over'));
-  assert.ok(w.player.y > w.camTop + VIEW_H);
 });
 
-test('juego: con pedos se puede subir de plataforma en plataforma', () => {
+test('juego: saltando y con pedos se sube de plataforma en plataforma', () => {
   const w = createWorld(4);
-  w.player.gas = MAX_GAS;
-  let t = 0;
-  for (let i = 0; i < 60 * 3; i++, t++) stepWorld(w, new Set(), i % 40 === 0 ? ['confirm'] : [], 1 / 60);
+  w.players[0].gas = MAX_GAS;
+  for (let i = 0; i < 60 * 3; i++) stepWorld(w, ctl(i % 40 === 0 ? ['up'] : i % 40 === 10 ? ['confirm'] : []), 1 / 60);
   assert.ok(w.best > 100, `subió ${w.best}px`);
 });
 
+test('juego: 2P se suma con camisa azul y, si se cae, vuelve mientras el 1P siga', async () => {
+  const { SHIRTS } = await import('../src/game.js');
+  assert.notEqual(SHIRTS[1], SHIRTS[2]);
+  const w = createWorld(6);
+  addPlayer2(w);
+  assert.equal(w.players.length, 2);
+  const p2 = w.players[1];
+  p2.y = w.camTop + VIEW_H + 80;
+  p2.vy = 300;
+  stepWorld(w, ctl(), 1 / 60);
+  assert.ok(!w.over);
+  assert.ok(p2.out > 0);
+  for (let i = 0; i < 60 * 4; i++) stepWorld(w, ctl(), 1 / 60);
+  assert.ok(p2.out <= 0, 'volvió');
+  assert.ok(!w.over);
+});
 test('código: cada pedido abre el juego una sola vez', async () => {
   const { checkCode, orderKey } = await import('../src/secret.js');
   const now = Date.parse('2026-12-12T20:00:00Z');
@@ -115,19 +146,17 @@ test('código: cada pedido abre el juego una sola vez', async () => {
   assert.equal(checkCode(8, orders, 'A', now, []), 'bad');
 });
 
-test('juego: doble pedo (dos toques en el aire) y nada más hasta aterrizar', () => {
+test('juego: hasta 2 pedos por salto y nada más hasta aterrizar', () => {
   const w = createWorld(5);
   w.burgers = [];
-  w.player.gas = 5;
-  stepWorld(w, new Set(), ['confirm'], 1 / 60);
-  const first = w.player.vy;
-  for (let i = 0; i < 10; i++) stepWorld(w, new Set(), [], 1 / 60);
-  stepWorld(w, new Set(), ['confirm'], 1 / 60);
-  assert.equal(w.player.gas, 3);
-  assert.ok(w.player.vy < first, 'el segundo pedo empuja más');
-  for (let i = 0; i < 10; i++) stepWorld(w, new Set(), [], 1 / 60);
-  stepWorld(w, new Set(), ['confirm'], 1 / 60);
-  assert.equal(w.player.gas, 3, 'el tercero no sale');
+  const p = w.players[0];
+  p.gas = 5;
+  stepWorld(w, ctl(['up']), 1 / 60);
+  for (const expected of [4, 3, 3]) {
+    for (let i = 0; i < 10; i++) stepWorld(w, ctl(), 1 / 60);
+    stepWorld(w, ctl(['confirm']), 1 / 60);
+    assert.equal(p.gas, expected);
+  }
 });
 
 test('juego: cada burger lo pone visiblemente más gordo', async () => {

@@ -25,7 +25,7 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
-### Juego escondido: FATBOY KID
+### Juego escondido: FATBOY ¡A LA CIMA!
 
 Un premio secreto para los que compraron. En la **pantalla de inicio**:
 
@@ -33,7 +33,9 @@ Un premio secreto para los que compraron. En la **pantalla de inicio**:
 2. Marcar el **número del pedido** dígito por dígito con el **botón 1**: tocarlo tantas veces como el número (3 toques = 3; **10 toques = 0**) y **esperar 2 segundos** para pasar al siguiente. Los ceros de adelante no hacen falta: para **A007** alcanza con marcar 7.
 3. Después del último dígito, esperar 3 segundos. Si es un pedido **de ese kiosco de las últimas 24 horas**, se abre el juego. **Cada pedido sirve una sola vez** (la segunda vez dice "ESE PEDIDO YA JUGÓ"). Botón 2 cancela.
 
-**El juego**: un pibe que sube plataformas a puro pedo. Cada burger que come lo engorda (se nota con cada una) y le da un pedo; sin burgers no hay pedos (no puede saltar), y cuantas más comió, más fuerte es el pedo. Palanca ◀ ▶ camina, **botón 1** = ¡pedo-salto! (un segundo toque en el aire = **doble pedo**, para llegar más lejos), **botón 2** = pausa / salir. El brócoli le saca pedos. Si se cae por abajo de la pantalla, se termina. Guarda el récord en esa PC. A los **20 segundos sin tocar nada** vuelve solo al inicio del kiosco.
+**El juego**: el leñador FATBOY (barba, anteojos, camisa a cuadros y delantal) sube plataformas. Palanca ◀ ▶ camina, **▲ salta** (salto normal, sin pedo) y en el aire el **botón 1** tira un **pedo-salto** para llegar más lejos (hasta 2 por salto). Cada burger que come lo engorda (se nota con cada una) y le da un pedo; sin burgers no hay pedos, y cuantas más comió, más fuerte es el pedo. **Botón 2** = pausa / salir. El brócoli le saca pedos. Si se cae por abajo de la pantalla, se termina. Guarda el récord en esa PC. A los **20 segundos sin tocar nada** vuelve solo al inicio del kiosco.
+
+**2 jugadores**: el 2P aprieta su botón (F o el botón 1 del segundo joystick) y aparece otro leñador: **1P camisa roja, 2P camisa azul**. Juegan juntos; si uno se cae, vuelve a los 3 segundos al lado del otro. Se termina cuando se caen los dos.
 
 Para probarlo sin código: abrir `kiosco.html?juego=1`.
 

@@ -490,7 +490,7 @@ function kioskInput(input, player = 1) {
 attachInputs(
   (input, player = 1) => {
     music.wake();
-    if (game) return game.input(input);
+    if (game) return game.input(input, player);
     if (secret) return secretInput(input);
     // En el inicio, ARRIBA se mantiene 2 s para el código secreto. Si se
     // suelta antes, funciona como cualquier botón (arranca el pedido).
@@ -503,7 +503,7 @@ attachInputs(
   },
   window,
   (input, player = 1) => {
-    if (game) return game.release(input);
+    if (game) return game.release(input, player);
     if (input === 'up' && holdUp && holdUp.player === player) {
       clearTimeout(holdUp.timer);
       holdUp = null;
