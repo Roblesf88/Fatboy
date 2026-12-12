@@ -35,7 +35,11 @@ function inline({ template, stylesheet, entry, modules, preamble }) {
     "url('assets/fonts/Anton-Regular.ttf')",
     `url(data:font/ttf;base64,${font})`,
   );
-  const js = modules.map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`).join('\n');
+  const logo = readFileSync(join(ROOT, 'assets/logo-fatboy.webp')).toString('base64');
+  const js = modules
+    .map((file) => `// ---- ${file} ----\n${stripModuleSyntax(readFileSync(join(ROOT, file), 'utf8'))}`)
+    .join('\n')
+    .replace("'assets/logo-fatboy.webp'", () => `'data:image/webp;base64,${logo}'`);
   const html = readFileSync(join(ROOT, template), 'utf8')
     .replace(`<link rel="stylesheet" href="${stylesheet}" />`, () => `<style>\n${css}\n</style>`)
     .replace(`<script type="module" src="${entry}"></script>`, () => `<script>\n${preamble}(() => {\n'use strict';\n${js}\n})();\n</script>`);

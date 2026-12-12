@@ -35,30 +35,10 @@ export function burgerSvg({ color = '#ff3fa4', patties = 2, size = 160 } = {}) {
   return `<svg class="burger-art" viewBox="0 0 200 ${h}" width="${size}" style="--glow:${color}" role="img" aria-hidden="true">${parts.join('')}</svg>`;
 }
 
+// Logo oficial de FATBOY (assets/logo-fatboy.webp, recortado en círculo).
+// En los archivos sueltos (kiosco.html, dashboard.html) va adentro del HTML.
+export const LOGO_SRC = 'assets/logo-fatboy.webp';
+
 export function logoSvg(size = 320) {
-  const star = (cx, cy, r) => {
-    const pts = [];
-    for (let i = 0; i < 10; i++) {
-      const a = (Math.PI / 5) * i - Math.PI / 2;
-      const rr = i % 2 === 0 ? r : r * 0.45;
-      pts.push(`${(cx + rr * Math.cos(a)).toFixed(1)},${(cy + rr * Math.sin(a)).toFixed(1)}`);
-    }
-    return `<polygon points="${pts.join(' ')}" fill="#fff"/>`;
-  };
-  return `
-  <svg class="logo" viewBox="0 0 300 300" width="${size}" role="img" aria-label="FATBOY Burgers, Top Quality, American Style">
-    <defs>
-      <path id="arcTop" d="M60 150 A90 90 0 0 1 240 150"/>
-      <path id="arcBottom" d="M52 160 A98 98 0 0 0 248 160"/>
-    </defs>
-    <circle cx="150" cy="150" r="146" fill="#fff"/>
-    <circle cx="150" cy="150" r="136" fill="#0b0b0f"/>
-    <circle cx="150" cy="150" r="126" fill="none" stroke="#fff" stroke-width="3"/>
-    <text font-family="Anton, Impact, 'Arial Black', sans-serif" font-size="22" fill="#fff" letter-spacing="4"><textPath href="#arcTop" startOffset="50%" text-anchor="middle">BURGERS</textPath></text>
-    ${star(118, 104, 12)}${star(150, 96, 15)}${star(182, 104, 12)}
-    <text x="150" y="168" text-anchor="middle" font-family="Anton, Impact, 'Arial Black', sans-serif" font-size="62" fill="#fff" letter-spacing="1">FATBOY</text>
-    <line x1="78" y1="186" x2="222" y2="186" stroke="#fff" stroke-width="3"/>
-    <text x="150" y="208" text-anchor="middle" font-family="'Brush Script MT', 'Segoe Script', cursive" font-style="italic" font-size="24" fill="#fff">Top Quality</text>
-    <text font-family="Anton, Impact, 'Arial Black', sans-serif" font-size="18" fill="#fff" letter-spacing="3"><textPath href="#arcBottom" startOffset="50%" text-anchor="middle" dominant-baseline="hanging">AMERICAN STYLE</textPath></text>
-  </svg>`;
+  return `<img class="logo" src="${LOGO_SRC}" width="${size}" height="${size}" alt="FATBOY Burgers, Top Quality, American Style">`;
 }

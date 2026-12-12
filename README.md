@@ -124,6 +124,6 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
 - `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
-- `src/burger-art.js`: ilustraciones SVG de las burgers y el logo.
+- `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).
 - `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
 - Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).
