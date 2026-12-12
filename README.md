@@ -21,6 +21,8 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 | `kiosco.html` | `iniciar-kiosco.bat` | A001, A002… |
 | `kiosco2.html` | `iniciar-kiosco2.bat` | B001, B002… |
 
+**Sonidos arcade** sintetizados en el momento (sin archivos de audio): ficha al arrancar, blip al moverse, notas al elegir y volver, zumbido si algo está agotado, fanfarria al finalizar y "tiempo" al volver solo al inicio. Se silencian agregando `?sonido=0` a la dirección.
+
 Artículos con `available: false` aparecen como **AGOTADO** / **SIN STOCK** y no se pueden elegir.
 
 ## Controles
@@ -72,15 +74,27 @@ Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mous
    - **EN VENTA / PAUSADO**: pausar cuando se agota. En el kiosco aparece **AGOTADO** / **SIN STOCK**.
    - **Precio**. En las burgers: precio de la simple y **% de recargo** para la doble y la triple (muestra el resultado, redondeado a $100). En "Más opciones" se puede cambiar a **precio único** (como los nuggets), el color y las barras de la ficha.
    - **Foto**: clic en la imagen y elegir un archivo. Se achica sola. "quitar foto" vuelve a la ilustración.
-   - **▲ ▼** cambia el orden en el kiosco, **✕** borra.
+   - **Stock** (debajo de EN VENTA): cuántas unidades hay. Cada venta lo descuenta y al llegar a 0 el artículo aparece agotado solo. Vacío = sin límite. Volver a cargar un número arranca la cuenta de nuevo.
+   - **▲ ▼** cambia el orden en el kiosco, **✕** borra. "Ninguno" / "Ninguna" siempre quedan al final.
    - **+ AGREGAR** al final de cada pestaña.
    - Precio vacío = **99999** (y se marca "FALTA PRECIO").
 
 Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los dos kioscos vuelven a leer ese archivo cada 10 segundos y aplican el menú nuevo **cuando están en la pantalla de inicio** (nunca en medio de un pedido). No hace falta reiniciarlos.
 
+- **REINICIAR NUMERACIÓN**: el próximo pedido de cada kiosco vuelve a salir A001 / B001.
 - **COPIAS** → "Descargar copia de seguridad" baja `menu-datos.js`; "Cargar una copia" lo restaura.
 - Al actualizar el kiosco con un ZIP nuevo, copiar `menu-datos.js` a la carpeta nueva (o descomprimir encima): ahí están los precios y fotos.
 - Si un kiosco está en otra PC, tiene que abrir `kiosco2.html` desde la misma carpeta (compartida en red), para leer el mismo `menu-datos.js`.
+
+### Stock compartido entre los dos kioscos (una sola vez por kiosco)
+
+Para que lo vendido en un kiosco descuente el stock del otro, cada kiosco guarda sus ventas en `ventas-A.js` / `ventas-B.js`, en la misma carpeta. Eso necesita permiso de Chrome, que se da una vez:
+
+1. Con el kiosco abierto en la pantalla de inicio, apretar **Ctrl+Shift+F** (con un teclado) y usar el mouse.
+2. **ELEGIR CARPETA** → la carpeta del kiosco → **Ver archivos** / **Guardar cambios**.
+3. Si al reiniciar el kiosco aparece abajo a la derecha "Stock sin conectar", repetir Ctrl+Shift+F → **PERMITIR** y elegir **"Permitir en cada visita"**.
+
+Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas.
 
 ## Menú y precios
 

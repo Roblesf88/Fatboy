@@ -1,5 +1,6 @@
 // Punto de entrada del navegador: conecta estado, controles y pantalla.
 
+import { createSoundPlayer, soundFor } from './sound.js';
 import { MENU, SIZES } from './menu.js';
 import {
   createState,
@@ -365,7 +366,17 @@ function update(next) {
   render();
 }
 
-attachInputs((input) => update(handleInput(state, input, Date.now())), window);
+// Sonidos arcade: se elige el sonido comparando el estado antes y después.
+// Con ?sonido=0 en la dirección se silencia.
+const sound = new URLSearchParams(location.search).get('sonido') === '0' ? { play() {} } : createSoundPlayer(window);
+function withSound(input, change) {
+  const prev = state;
+  change();
+  const name = soundFor(prev, state, input);
+  if (name) sound.play(name);
+}
+
+attachInputs((input) => withSound(input, () => update(handleInput(state, input, Date.now()))), window);
 
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;
@@ -373,7 +384,7 @@ setInterval(() => {
   const now = Date.now();
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
-  if (next !== state) update(next);
+  if (next !== state) withSound(null, () => update(next));
   else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
   lastSecond = second;
 }, 250);

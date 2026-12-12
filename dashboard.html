@@ -1622,6 +1622,7 @@ function itemCard(item, idx, cat) {
       <div class="card-main">
         <div class="row">
           <label class="field grow"><span>Nombre</span><input type="text" maxlength="60" data-field="name" value="${esc(item.name)}"></label>
+          ${burger ? '' : priceInput('price', item.price, 'Precio')}
           <div class="stock-box">
             <button class="stock ${item.available === false ? 'off' : 'on'}" data-action="toggle">
               ${item.available === false ? 'PAUSADO<small>tocá para volver a vender</small>' : 'EN VENTA<small>tocá para pausar</small>'}
@@ -1634,7 +1635,7 @@ function itemCard(item, idx, cat) {
           </div>
         </div>
         ${burger ? `<label class="field"><span>Descripción</span><input type="text" maxlength="100" data-field="tagline" value="${esc(item.tagline)}"></label>` : ''}
-        ${burger ? burgerPrices(item) : `<div class="prices">${priceInput('price', item.price, 'Precio')}</div>`}
+        ${burger ? burgerPrices(item) : ''}
         ${burger ? burgerExtras(item) : ''}
       </div>
       <div class="card-side">
