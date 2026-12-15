@@ -278,3 +278,22 @@ img.logo { height: auto; border-radius: 50%; }
   .kpi, .consolidated, .consolidated th { background: #fff; border-color: #999; }
   .consolidated td { border-color: #ccc; }
 }
+
+/* ---------- bloqueo a distancia ---------- */
+#remote-lock {
+  position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 24px;
+  background: rgba(11, 11, 15, 0.97);
+}
+#remote-lock .center-card { border-color: var(--red); box-shadow: 0 0 28px rgba(255, 75, 75, 0.45), inset 0 0 0 3px var(--bg), inset 0 0 0 5px var(--yellow); }
+#master-form { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+#master-pin::placeholder { font-size: 1rem; letter-spacing: 0.1em; }
+.lock-message { font-size: 1.15rem; color: var(--yellow); font-weight: 700; }
+.lock-status { padding: 10px 14px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font-size: 0.95rem; }
+.ok-text { color: var(--green); font-weight: 700; }
+#remote-setup-form { display: flex; flex-direction: column; gap: 14px; width: 100%; text-align: left; }
+#remote-setup-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
+#remote-setup-form input:not(.pin-input) { font: inherit; font-size: 1rem; padding: 10px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+#remote-setup-form .pin-input { font-size: 1.6rem; }
+#remote-setup-form details summary { cursor: pointer; color: var(--cyan); }
+#remote-setup-form details label { margin-top: 10px; }
+#remote-setup-form .row { justify-content: center; align-items: center; }

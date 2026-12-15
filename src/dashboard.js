@@ -15,6 +15,19 @@ import { DEFAULT_MUSIC, cleanMusic } from './music.js';
 import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
+import {
+  LOCK_CHECK_MS,
+  parseSheetLink,
+  lockPlaceKey,
+  remoteLockActive,
+  storedLockConfig,
+  storeLockConfig,
+  storedLockState,
+  storeLockState,
+  isLockedNow,
+  checkRemoteLock,
+  hashMasterPin,
+} from './remote-lock.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
 
 const root = document.getElementById('app');
@@ -62,6 +75,12 @@ const ui = {
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
+  remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, master }
+  lockState: storedLockState(),
+  lockError: '', // error en la pantalla de bloqueo
+  setupError: '', // error en el panel BLOQUEO A DISTANCIA
+  setupInfo: '',
+  setupBack: 'editor',
 };
 
 const esc = (s) =>
@@ -109,7 +128,8 @@ async function submitPin(pin) {
     ui.pinError = '';
     return unlock();
   }
-  if ((await hashPin(pin)) !== storedPin()) {
+  const owner = ui.remoteLock?.master && (await hashMasterPin(pin)) === ui.remoteLock.master;
+  if (!owner && (await hashPin(pin)) !== storedPin()) {
     ui.pinError = 'PIN incorrecto.';
     return render();
   }
@@ -226,6 +246,14 @@ async function openFolder() {
     ui.menu = normalizeMenu(data, MENU);
     ui.orderReset = readSettings(data).orderReset;
     ui.music = readSettings(data).music;
+    const lock = readSettings(data).remoteLock;
+    if (lock) {
+      ui.remoteLock = lock;
+      storeLockConfig(lock);
+    } else if (ui.remoteLock) {
+      // El archivo no lo tiene (copia vieja o borrado a mano): se vuelve a escribir.
+      scheduleSave();
+    }
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -318,7 +346,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music }));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -332,7 +360,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music })], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -468,6 +496,7 @@ function render() {
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
   if (ui.screen === 'orders') return renderOrdersOnly();
+  if (ui.screen === 'remote-setup') return renderRemoteSetup();
   renderEditor();
 }
 
@@ -695,6 +724,7 @@ function renderEditor() {
         <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
+        <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>
         <button class="btn ghost" data-action="lock">SALIR</button>
       </div>
     </header>
@@ -1013,6 +1043,10 @@ function cardItem(el) {
 }
 
 root.addEventListener('submit', (e) => {
+  if (e.target.id === 'remote-setup-form') {
+    e.preventDefault();
+    return saveRemoteSetup(e.target);
+  }
   if (e.target.id !== 'pin-form') return;
   e.preventDefault();
   submitPin(root.querySelector('#pin').value.trim());
@@ -1030,6 +1064,16 @@ root.addEventListener('click', (e) => {
       return grantPermission();
     case 'lock':
       return lock();
+    case 'remote-setup':
+      if (ui.saveState === 'pending') saveNow();
+      ui.setupBack = ui.screen;
+      ui.setupError = '';
+      ui.setupInfo = '';
+      ui.screen = 'remote-setup';
+      return render();
+    case 'remote-setup-back':
+      ui.screen = ui.setupBack === 'remote-setup' ? 'editor' : ui.setupBack;
+      return render();
     case 'change-pin':
       if (ui.saveState === 'pending') saveNow();
       ui.screen = 'create-pin';
@@ -1201,6 +1245,173 @@ window.addEventListener('beforeunload', (e) => {
 
 ui.screen = storedPin() ? 'pin' : 'create-pin';
 render();
+
+// ---------- bloqueo a distancia ----------
+// El dueño tilda la sucursal en su planilla de Google y el dashboard se traba
+// hasta que la destilde, o hasta que ponga acá su PIN maestro (ver
+// remote-lock.js). Sin internet se queda con el último estado conocido.
+
+function dashLocked() {
+  return remoteLockActive(ui.remoteLock) && ui.lockState.place === ui.remoteLock.place && isLockedNow(ui.lockState);
+}
+
+function showRemoteLock() {
+  let layer = document.getElementById('remote-lock');
+  if (!dashLocked()) {
+    if (layer) {
+      layer.remove();
+      root.inert = false;
+      render();
+    }
+    return;
+  }
+  if (!layer) {
+    // Antes de trabar: guarda lo pendiente y vuelve a pedir el PIN.
+    if (ui.saveState === 'pending') saveNow();
+    if (ui.screen !== 'pin' && ui.screen !== 'create-pin') lock();
+    layer = document.createElement('div');
+    layer.id = 'remote-lock';
+    document.body.appendChild(layer);
+    root.inert = true;
+  }
+  const message = ui.lockState.message;
+  layer.innerHTML = `
+    <section class="center-card">
+      <div class="logo">${logoSvg(160)}</div>
+      <h1>SUCURSAL BLOQUEADA</h1>
+      <p><b>${esc(ui.remoteLock.place)}</b> fue bloqueada a distancia por el dueño.</p>
+      ${message ? `<p class="lock-message">${esc(message)}</p>` : ''}
+      <form id="master-form" autocomplete="off">
+        <input id="master-pin" class="pin-input" type="password" inputmode="numeric" maxlength="8" aria-label="PIN maestro" placeholder="PIN maestro">
+        <button class="btn primary" type="submit">DESBLOQUEAR</button>
+      </form>
+      ${ui.lockError ? `<p class="error">${esc(ui.lockError)}</p>` : ''}
+      <p class="muted small">Se destraba solo cuando el dueño lo libera desde su celular.</p>
+    </section>`;
+  layer.querySelector('#master-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = layer.querySelector('#master-pin').value.trim();
+    if (!ui.remoteLock.master || (await hashMasterPin(pin)) !== ui.remoteLock.master) {
+      ui.lockError = 'PIN maestro incorrecto.';
+      return showRemoteLock();
+    }
+    ui.lockError = '';
+    ui.lockState = { ...ui.lockState, override: true };
+    storeLockState(ui.lockState);
+    showRemoteLock();
+  });
+  layer.querySelector('#master-pin').focus();
+}
+
+async function refreshRemoteLock() {
+  ui.lockState = await checkRemoteLock(ui.remoteLock);
+  showRemoteLock();
+  if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+}
+
+function lockStatusText() {
+  const cfg = ui.remoteLock;
+  if (!remoteLockActive(cfg)) return 'Desactivado: esta PC no revisa ninguna planilla.';
+  const st = ui.lockState;
+  if (st.place !== cfg.place) return `Sucursal ${cfg.place}: revisando la planilla…`;
+  const when = st.checkedAt ? new Date(st.checkedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+  let text = st.locked ? (st.override ? 'BLOQUEADA en la planilla, pero destrabada acá con el PIN maestro' : 'BLOQUEADA') : 'Funcionando (no está tildada)';
+  if (when) text += ` · revisado ${when}`;
+  if (st.error) text += ` · Último intento falló: ${st.error}`;
+  else if (st.found === false) text += ` · Ojo: "${cfg.place}" no aparece en la planilla.`;
+  return `Sucursal ${cfg.place}: ${text}`;
+}
+
+function renderRemoteSetup() {
+  const cfg = ui.remoteLock;
+  const hasMaster = Boolean(cfg?.master);
+  const link = cfg?.sheet ? `https://docs.google.com/spreadsheets/d/${cfg.sheet}/edit${cfg.gid ? `#gid=${cfg.gid}` : ''}` : '';
+  root.innerHTML = `
+    <section class="center-card wide remote-setup">
+      <h1>BLOQUEO A DISTANCIA</h1>
+      <p class="muted">Solo para el dueño. Con esto podés trabar el dashboard y los kioscos de esta sucursal desde el celular, tildando una casilla en una planilla de Google. Se destraba destildándola o con el PIN maestro.</p>
+      <p class="lock-status">${esc(lockStatusText())}</p>
+      <form id="remote-setup-form" autocomplete="off">
+        <label>Link de la planilla de Google
+          <input name="link" type="url" value="${esc(link)}" placeholder="https://docs.google.com/spreadsheets/d/…">
+        </label>
+        <label>Nombre de esta sucursal (igual que en la planilla)
+          <input name="place" value="${esc(cfg?.place ?? '')}" maxlength="40" placeholder="Ej.: CENTRO o PARQUE">
+        </label>
+        ${
+          hasMaster
+            ? `<label>PIN maestro actual <input name="master" class="pin-input" type="password" inputmode="numeric" maxlength="8"></label>
+               <details><summary>Cambiar el PIN maestro</summary>
+                 <label>PIN maestro nuevo <input name="new1" type="password" inputmode="numeric" maxlength="8"></label>
+                 <label>Repetilo <input name="new2" type="password" inputmode="numeric" maxlength="8"></label>
+               </details>`
+            : `<label>Creá tu PIN maestro (4 a 8 números, distinto del del encargado)
+                 <input name="new1" class="pin-input" type="password" inputmode="numeric" maxlength="8"></label>
+               <label>Repetilo <input name="new2" class="pin-input" type="password" inputmode="numeric" maxlength="8"></label>`
+        }
+        <div class="row">
+          <button class="btn primary" type="submit">GUARDAR Y PROBAR</button>
+          <button class="btn ghost" type="button" data-action="remote-setup-back">VOLVER</button>
+        </div>
+      </form>
+      ${ui.setupError ? `<p class="error">${esc(ui.setupError)}</p>` : ''}
+      ${ui.setupInfo ? `<p class="ok-text">${esc(ui.setupInfo)}</p>` : ''}
+      <p class="muted small">Para desactivarlo, borrá el link y el nombre y guardá con el PIN maestro.</p>
+    </section>`;
+}
+
+async function saveRemoteSetup(form) {
+  const get = (name) => (form.elements[name]?.value ?? '').trim();
+  const fail = (msg) => {
+    ui.setupError = msg;
+    ui.setupInfo = '';
+    render();
+  };
+  const cfg = ui.remoteLock;
+  let master = cfg?.master ?? '';
+  if (master) {
+    if ((await hashMasterPin(get('master'))) !== master) return fail('PIN maestro incorrecto.');
+  }
+  const new1 = get('new1');
+  if (new1 || !master) {
+    if (!/^\d{4,8}$/.test(new1)) return fail('El PIN maestro tiene que ser de 4 a 8 números.');
+    if (new1 !== get('new2')) return fail('Los PIN maestros no coinciden.');
+    if ((await hashPin(new1)) === storedPin()) return fail('El PIN maestro tiene que ser distinto del PIN del encargado.');
+    master = await hashMasterPin(new1);
+  }
+  const linkText = get('link');
+  const place = lockPlaceKey(get('place'));
+  let next;
+  if (!linkText && !place) {
+    next = { sheet: '', gid: '', place: '', master };
+  } else {
+    const link = parseSheetLink(linkText);
+    if (!link) return fail('Ese link no parece de una planilla de Google. Copialo desde "Compartir" → "Copiar vínculo".');
+    if (!place) return fail('Falta el nombre de esta sucursal.');
+    next = { ...link, place, master };
+  }
+  ui.remoteLock = next;
+  storeLockConfig(next);
+  if (ui.dir) await saveNow();
+  ui.setupError = '';
+  if (!remoteLockActive(next)) {
+    ui.setupInfo = 'Guardado. El bloqueo a distancia quedó desactivado.';
+    await refreshRemoteLock();
+    return render();
+  }
+  ui.setupInfo = 'Guardado. Revisando la planilla…';
+  render();
+  ui.lockState = await checkRemoteLock(next);
+  if (ui.lockState.error) ui.setupError = ui.lockState.error;
+  else ui.setupInfo = ui.lockState.found ? 'Listo: la planilla se lee bien.' : `Se lee la planilla, pero no hay ninguna fila "${next.place}".`;
+  if (!ui.dir) ui.setupInfo += ' Ojo: no hay carpeta del kiosco elegida, así que los kioscos todavía no se enteran.';
+  render();
+  showRemoteLock();
+}
+
+showRemoteLock();
+refreshRemoteLock();
+setInterval(refreshRemoteLock, LOCK_CHECK_MS);
 
 // Para pruebas.
 window.__dashboard = { ui, saveNow };

@@ -1,0 +1,76 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { parseSheetLink, lockPlaceKey, cleanRemoteLock, lockFromTable, nextLockState, isLockedNow, lockSheetUrl, hashMasterPin } from '../src/remote-lock.js';
+import { serializeMenu, parseMenuFile, readSettings } from '../src/menu-store.js';
+
+const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abc';
+const row = (...cells) => ({ c: cells.map((v) => (v == null ? null : { v })) });
+
+test('saca el id y la pestaña del link de la planilla', () => {
+  assert.deepEqual(parseSheetLink(`https://docs.google.com/spreadsheets/d/${ID}/edit?usp=sharing`), { sheet: ID, gid: '' });
+  assert.deepEqual(parseSheetLink(`https://docs.google.com/spreadsheets/d/${ID}/edit#gid=12345`), { sheet: ID, gid: '12345' });
+  assert.equal(parseSheetLink('https://google.com'), null);
+  assert.equal(parseSheetLink(''), null);
+});
+
+test('el nombre de la sucursal se compara sin acentos ni mayúsculas', () => {
+  assert.equal(lockPlaceKey('  Parque   Sarmiento '), 'PARQUE SARMIENTO');
+  assert.equal(lockPlaceKey('Peñón Céntrico'), 'PENON CENTRICO');
+});
+
+test('cada sucursal se bloquea por separado', () => {
+  const table = { rows: [row('Centro', false), row('Parque', true, 'Llamar al dueño'), row('TODAS', false)] };
+  assert.deepEqual(lockFromTable(table, 'PARQUE'), { locked: true, message: 'Llamar al dueño', found: true });
+  assert.deepEqual(lockFromTable(table, 'CENTRO'), { locked: false, message: '', found: true });
+  assert.deepEqual(lockFromTable(table, 'OTRA'), { locked: false, message: '', found: false });
+});
+
+test('la fila TODAS bloquea todas las sucursales', () => {
+  const table = { rows: [row('CENTRO', false), row('PARQUE', false), row('Todas', true)] };
+  assert.equal(lockFromTable(table, 'CENTRO').locked, true);
+  assert.equal(lockFromTable(table, 'PARQUE').locked, true);
+});
+
+test('acepta casilla tildada o texto SI / X', () => {
+  for (const v of [true, 'SI', 'sí', 'x', 'Bloqueada']) assert.equal(lockFromTable({ rows: [row('PARQUE', v)] }, 'PARQUE').locked, true, String(v));
+  for (const v of [false, 'NO', '', null]) assert.equal(lockFromTable({ rows: [row('PARQUE', v)] }, 'PARQUE').locked, false, String(v));
+});
+
+test('sin internet se queda con el último estado (cortar el cable no destraba)', () => {
+  const cfg = { sheet: ID, gid: '', place: 'PARQUE' };
+  const locked = nextLockState({}, cfg, { locked: true, message: '', found: true }, 1);
+  const offline = nextLockState(locked, cfg, { error: 'Sin conexión con Google.' }, 2);
+  assert.equal(isLockedNow(offline), true);
+  assert.equal(offline.error, 'Sin conexión con Google.');
+});
+
+test('el PIN maestro destraba hasta que el dueño destilde la planilla', () => {
+  const cfg = { sheet: ID, gid: '', place: 'PARQUE' };
+  const locked = nextLockState({}, cfg, { locked: true, message: '', found: true }, 1);
+  const override = { ...locked, override: true };
+  assert.equal(isLockedNow(override), false);
+  // Sigue tildada: sigue destrabada acá.
+  assert.equal(isLockedNow(nextLockState(override, cfg, { locked: true, message: '', found: true }, 2)), false);
+  // La destilda y la vuelve a tildar: se traba de nuevo.
+  const freed = nextLockState(override, cfg, { locked: false, message: '', found: true }, 3);
+  assert.equal(isLockedNow(nextLockState(freed, cfg, { locked: true, message: '', found: true }, 4)), true);
+});
+
+test('los ajustes viajan en menu-datos.js a los kioscos', () => {
+  const remoteLock = { sheet: ID, gid: '7', place: 'parque', master: 'abc123' };
+  const data = parseMenuFile(serializeMenu({ burgers: [] }, 'x', { remoteLock }));
+  assert.deepEqual(readSettings(data).remoteLock, { sheet: ID, gid: '7', place: 'PARQUE', master: 'abc123' });
+  assert.equal(readSettings(parseMenuFile(serializeMenu({ burgers: [] }, 'x'))).remoteLock, null);
+  assert.deepEqual(cleanRemoteLock({ sheet: ID, place: '' }), { sheet: '', gid: '', place: '', master: '' });
+});
+
+test('la dirección pide la planilla como script', () => {
+  const url = lockSheetUrl({ sheet: ID, gid: '7' }, 'cb', 5);
+  assert.equal(url, `https://docs.google.com/spreadsheets/d/${ID}/gviz/tq?tqx=out:json;responseHandler:cb&headers=1&gid=7&t=5`);
+});
+
+test('el PIN maestro no coincide con el mismo número como PIN de encargado', async () => {
+  assert.notEqual(await hashMasterPin('1234'), await hashMasterPin('4321'));
+  assert.match(await hashMasterPin('1234'), /^[0-9a-f]{64}$/);
+});

@@ -151,6 +151,36 @@ Para un televisor o monitor que vean los clientes. Doble clic en **`abrir-pantal
 - Si la pantalla es un **segundo monitor** a la derecha del principal, editar `abrir-pantalla.bat` (clic derecho → Editar) y seguir la indicación de la línea `POSICION`.
 - Si está en otra PC, tiene que abrir `pantalla.html` desde la misma carpeta compartida en red.
 
+## Bloqueo a distancia (para el dueño)
+
+Sirve para trabar **una sucursal sola** (el dashboard y sus kioscos) desde el celular, sin servidor. El PIN del dashboard es del encargado; esto usa otro PIN, el **PIN maestro** del dueño.
+
+**Una sola vez, en el celular o la compu:**
+
+1. Crear una planilla de Google, por ejemplo "FATBOY bloqueos", con tres columnas y una fila por sucursal:
+
+   | SUCURSAL | BLOQUEADA | MENSAJE |
+   |---|---|---|
+   | CENTRO | ☐ | |
+   | PARQUE | ☐ | |
+   | TODAS | ☐ | |
+
+   En la columna BLOQUEADA, poner casillas: seleccionar la columna → **Insertar → Casilla de verificación**. (También sirve escribir SI / NO.) La fila **TODAS** traba todas las sucursales juntas.
+2. **Compartir** → Acceso general: **"Cualquier persona con el enlace" · Lector** → **Copiar vínculo**. (Solo se ve la lista de sucursales y las casillas. Para editarla sigue haciendo falta tu cuenta.)
+
+**Una sola vez en cada sucursal**, en su dashboard: botón **BLOQUEO A DISTANCIA** → pegar el link, escribir el nombre de esa sucursal (igual que en la planilla, por ejemplo PARQUE), crear el PIN maestro y **GUARDAR Y PROBAR**. Tiene que decir "Listo: la planilla se lee bien". Los kioscos de esa carpeta lo toman solos en unos segundos.
+
+**Para bloquear:** en la app de Google Sheets, tildar la casilla de la sucursal. En menos de 2 minutos:
+- Los kioscos muestran **FUERA DE SERVICIO** ("hacé tu pedido en el mostrador") y no toman pedidos.
+- El dashboard muestra **SUCURSAL BLOQUEADA** con el MENSAJE de la planilla (por ejemplo "Llamar a Fabián").
+
+**Para desbloquear:** destildar la casilla. Estando en el local, el PIN maestro destraba el dashboard en el momento (sigue destrabado hasta que destildes y vuelvas a tildar la casilla). El PIN maestro también entra al dashboard en lugar del PIN del encargado.
+
+- **Sin internet** cada PC se queda como estaba: desenchufar el cable o reiniciar la PC no la destraba.
+- El encargado no puede cambiar ni apagar el bloqueo: para eso pide el PIN maestro.
+- Para apagarlo en una sucursal: BLOQUEO A DISTANCIA → borrar link y nombre → guardar con el PIN maestro.
+- Es una traba para el uso normal, no una caja fuerte: alguien que sepa de computación y tenga la PC en la mano puede borrar los datos de Chrome. Para eso, el respaldo es entrar a la PC con Chrome Remote Desktop o AnyDesk.
+
 ## Menú y precios
 
 El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
@@ -170,6 +200,7 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/input.js`: mapeo de teclado y joystick.
 - `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
 - `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
+- `src/remote-lock.js`: bloqueo a distancia por sucursal (planilla de Google + PIN maestro). Testeado.
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
