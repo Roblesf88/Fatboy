@@ -151,6 +151,55 @@ Para un televisor o monitor que vean los clientes. Doble clic en **`abrir-pantal
 - Si la pantalla es un **segundo monitor** a la derecha del principal, editar `abrir-pantalla.bat` (clic derecho → Editar) y seguir la indicación de la línea `POSICION`.
 - Si está en otra PC, tiene que abrir `pantalla.html` desde la misma carpeta compartida en red.
 
+## Bloqueo a distancia, ventas del mes y PC autorizada (para el dueño)
+
+Una planilla de Google del dueño sirve para tres cosas, por sucursal y sin servidor:
+
+1. **Bloquear** una sucursal sola (su dashboard y sus kioscos) desde el celular, tildando una casilla.
+2. **Ver las ventas brutas del mes** de cada sucursal, que cada dashboard anota solo.
+3. **Una sola PC por sucursal**: si alguien copia la carpeta a otra computadora, ese dashboard queda trabado ("PC NO AUTORIZADA") y la planilla no le acepta datos.
+
+El PIN del dashboard es del encargado. Esto usa otro, el **PIN maestro** del dueño, que se guarda **solo en Google** (en el script de la planilla): no está en ninguna PC ni en la carpeta.
+
+### Una sola vez: la planilla
+
+1. Crear una planilla de Google con estas columnas y una fila por sucursal:
+
+   | sucursal | bloqueada | Mensaje | diciembre 26 | enero 27 | … |
+   |---|---|---|---|---|---|
+   | Rivadavia | ☐ | | | | |
+   | parque | ☐ | | | | |
+   | TODAS | ☐ | | | | |
+
+   En "bloqueada" poner casillas (seleccionar la columna → **Insertar → Casilla de verificación**). La fila **TODAS** traba todas las sucursales juntas. Las columnas de meses son opcionales: si falta la del mes, el script la agrega.
+2. **Compartir** → Acceso general: **"Cualquier persona con el enlace" · Lector** → **Copiar vínculo**. (Así las PC pueden leer las casillas. Para editarla sigue haciendo falta tu cuenta.)
+3. **Extensiones → Apps Script**: borrar lo que haya, pegar todo [`planilla/ventas.gs`](planilla/ventas.gs) y guardar (ícono del disquete).
+4. **Implementar → Nueva implementación** → engranaje → **Aplicación web**. Ejecutar como: **Yo**. Quién tiene acceso: **Cualquier persona**. **Implementar** → **Autorizar acceso** → tu cuenta → **Configuración avanzada** → **Ir a … (no seguro)** → **Permitir**. (Dice "no seguro" porque el script es tuyo y Google no lo revisó.)
+5. Copiar la **URL de la aplicación web** (termina en `/exec`).
+6. Recargar la planilla: aparece el menú **FATBOY** → **Elegir PIN maestro**.
+
+Si más adelante hay que pegar una versión nueva del script: **Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar** (así el link `/exec` no cambia).
+
+### Una sola vez en cada sucursal
+
+En su dashboard: **BLOQUEO A DISTANCIA** → pegar el link de la planilla y el del script, escribir el nombre de la sucursal (igual que en la planilla), poner el PIN maestro y **GUARDAR Y AUTORIZAR ESTA PC**. Tiene que decir "esta PC quedó autorizada". Los kioscos de esa carpeta toman el bloqueo solos en unos segundos.
+
+### Uso diario
+
+- **Bloquear:** tildar la casilla de la sucursal en la app de Google Sheets. En menos de 2 minutos los kioscos muestran **FUERA DE SERVICIO** y el dashboard **SUCURSAL BLOQUEADA** con el Mensaje de la planilla.
+- **Desbloquear:** destildarla. Estando en el local, el PIN maestro destraba el dashboard en el momento (hasta que destildes y vuelvas a tildar). El PIN maestro también entra al dashboard en lugar del PIN del encargado.
+- **Ventas:** el dashboard anota el acumulado bruto del mes (lo mismo que la pestaña Ventas) al guardar y después **cada hora** mientras está abierto con la carpeta del kiosco. Los primeros 3 días del mes también cierra el mes anterior. Si no puede leer los pedidos no manda nada (nunca pisa con $ 0).
+- **Sin internet** cada PC se queda como estaba: desenchufar el cable o reiniciar no destraba nada.
+
+### Si alguien copia la carpeta a otra computadora
+
+- Su dashboard muestra **PC NO AUTORIZADA** y no deja entrar. La planilla rechaza sus ventas.
+- Si es la PC nueva del local, poner ahí el PIN maestro: queda autorizada y **la PC anterior de esa sucursal deja de funcionar** (se traba en menos de una hora).
+- En la planilla, menú **FATBOY → Ver PCs autorizadas** muestra cuál está activa y su último envío, y **Quitar la PC de una sucursal** la traba a distancia.
+- Los kioscos de una copia siguen la casilla de esa sucursal en la planilla: tildándola se traban también.
+- Lo que sí trae una copia es lo que hay en la carpeta: el menú, los precios y el historial de pedidos. Para eso conviene que la PC del local tenga contraseña de Windows.
+- Es una traba para el uso normal, no una caja fuerte: alguien que sepa de computación y tenga la PC autorizada en la mano puede saltearla. Para eso, el respaldo es entrar a la PC con Chrome Remote Desktop o AnyDesk.
+
 ## Menú y precios
 
 El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
@@ -170,6 +219,8 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/input.js`: mapeo de teclado y joystick.
 - `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
 - `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
+- `src/remote-lock.js`: bloqueo a distancia por sucursal, alta de la PC autorizada y envío de ventas del mes. Testeado.
+- `planilla/ventas.gs`: script para pegar en la planilla de Google (PIN maestro, PC autorizada por sucursal y ventas del mes).
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).

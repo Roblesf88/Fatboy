@@ -15,6 +15,30 @@ import { DEFAULT_MUSIC, cleanMusic } from './music.js';
 import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
+import {
+  LOCK_CHECK_MS,
+  parseSheetLink,
+  lockPlaceKey,
+  remoteLockActive,
+  storedLockConfig,
+  storeLockConfig,
+  storedLockState,
+  storeLockState,
+  isLockedNow,
+  checkRemoteLock,
+  hashMasterPin,
+  cleanSalesUrl,
+  salesReportActive,
+  salesPayload,
+  sendSalesReport,
+  registerDevice,
+  storedOwnerAuth,
+  storeOwnerAuth,
+  deviceAuthorized,
+  storedSalesSent,
+  storeSalesSent,
+  SALES_REPORT_MS,
+} from './remote-lock.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
 
 const root = document.getElementById('app');
@@ -62,6 +86,13 @@ const ui = {
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
+  remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, salesUrl }
+  auth: storedOwnerAuth(), // alta de esta PC: { place, url, key, master, at }
+  lockState: storedLockState(),
+  lockError: '', // error en la pantalla de bloqueo
+  setupError: '', // error en el panel BLOQUEO A DISTANCIA
+  setupInfo: '',
+  setupBack: 'editor',
 };
 
 const esc = (s) =>
@@ -109,7 +140,8 @@ async function submitPin(pin) {
     ui.pinError = '';
     return unlock();
   }
-  if ((await hashPin(pin)) !== storedPin()) {
+  const owner = await localMasterOk(pin);
+  if (!owner && (await hashPin(pin)) !== storedPin()) {
     ui.pinError = 'PIN incorrecto.';
     return render();
   }
@@ -226,6 +258,16 @@ async function openFolder() {
     ui.menu = normalizeMenu(data, MENU);
     ui.orderReset = readSettings(data).orderReset;
     ui.music = readSettings(data).music;
+    const lock = readSettings(data).remoteLock;
+    if (lock) {
+      ui.remoteLock = lock;
+      storeLockConfig(lock);
+      // Carpeta de una sucursal en una PC sin alta (por ejemplo, copiada): se traba.
+      showRemoteLock();
+    } else if (ui.remoteLock) {
+      // El archivo no lo tiene (copia vieja o borrado a mano): se vuelve a escribir.
+      scheduleSave();
+    }
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -318,7 +360,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music }));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -332,7 +374,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music })], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -468,6 +510,7 @@ function render() {
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
   if (ui.screen === 'orders') return renderOrdersOnly();
+  if (ui.screen === 'remote-setup') return renderRemoteSetup();
   renderEditor();
 }
 
@@ -695,6 +738,7 @@ function renderEditor() {
         <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
+        <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>
         <button class="btn ghost" data-action="lock">SALIR</button>
       </div>
     </header>
@@ -727,8 +771,9 @@ function renderEditor() {
 // ---------- ventas ----------
 
 // Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+/** Lee los pedidos de todos los kioscos. Devuelve false si no pudo. */
 async function readOrders() {
-  if (!ui.dir?.values) return;
+  if (!ui.dir?.values) return false;
   const orders = [];
   try {
     for await (const handle of ui.dir.values()) {
@@ -736,7 +781,10 @@ async function readOrders() {
       orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
     }
     ui.orders = orders;
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
@@ -1013,6 +1061,10 @@ function cardItem(el) {
 }
 
 root.addEventListener('submit', (e) => {
+  if (e.target.id === 'remote-setup-form') {
+    e.preventDefault();
+    return saveRemoteSetup(e.target);
+  }
   if (e.target.id !== 'pin-form') return;
   e.preventDefault();
   submitPin(root.querySelector('#pin').value.trim());
@@ -1030,6 +1082,16 @@ root.addEventListener('click', (e) => {
       return grantPermission();
     case 'lock':
       return lock();
+    case 'remote-setup':
+      if (ui.saveState === 'pending') saveNow();
+      ui.setupBack = ui.screen;
+      ui.setupError = '';
+      ui.setupInfo = '';
+      ui.screen = 'remote-setup';
+      return render();
+    case 'remote-setup-back':
+      ui.screen = ui.setupBack === 'remote-setup' ? 'editor' : ui.setupBack;
+      return render();
     case 'change-pin':
       if (ui.saveState === 'pending') saveNow();
       ui.screen = 'create-pin';
@@ -1202,5 +1264,277 @@ window.addEventListener('beforeunload', (e) => {
 ui.screen = storedPin() ? 'pin' : 'create-pin';
 render();
 
+// ---------- bloqueo a distancia y PC autorizada ----------
+// El dueño tilda la sucursal en su planilla de Google y el dashboard se traba
+// hasta que la destilde, o hasta que ponga acá su PIN maestro. Además, si la
+// carpeta dice que es una sucursal pero esta PC no tiene alta (por ejemplo,
+// una carpeta copiada a otra computadora), el dashboard entero se traba hasta
+// que el dueño la autorice con el PIN maestro (ver remote-lock.js).
+
+function dashUnauthorized() {
+  return Boolean(ui.remoteLock?.place) && !deviceAuthorized(ui.remoteLock, ui.auth);
+}
+
+function dashLocked() {
+  return remoteLockActive(ui.remoteLock) && ui.lockState.place === ui.remoteLock.place && isLockedNow(ui.lockState);
+}
+
+/** PIN maestro contra el hash guardado en esta PC al darle alta (sirve sin internet). */
+async function localMasterOk(pin) {
+  return Boolean(ui.auth?.master) && deviceAuthorized(ui.remoteLock, ui.auth) && (await hashMasterPin(pin)) === ui.auth.master;
+}
+
+/** Alta de esta PC en el script de la planilla. Devuelve '' o el error. */
+async function authorizeDevice(cfg, pin) {
+  if (!cfg.salesUrl) return 'Falta el link del script de la planilla.';
+  let res;
+  try {
+    res = await registerDevice(cfg, pin);
+  } catch (err) {
+    return err?.message ?? String(err);
+  }
+  if (!res?.ok || !res.llave) return res?.error || 'El script no autorizó esta PC.';
+  ui.auth = { place: cfg.place, url: cfg.salesUrl, key: res.llave, master: await hashMasterPin(pin), at: Date.now() };
+  storeOwnerAuth(ui.auth);
+  storeSalesSent({});
+  return '';
+}
+
+function showRemoteLock() {
+  let layer = document.getElementById('remote-lock');
+  const unauthorized = dashUnauthorized();
+  if (!unauthorized && !dashLocked()) {
+    if (layer) {
+      layer.remove();
+      root.inert = false;
+      render();
+    }
+    return;
+  }
+  if (!layer) {
+    // Antes de trabar: guarda lo pendiente y vuelve a pedir el PIN.
+    if (ui.saveState === 'pending') saveNow();
+    if (ui.screen !== 'pin' && ui.screen !== 'create-pin') lock();
+    layer = document.createElement('div');
+    layer.id = 'remote-lock';
+    document.body.appendChild(layer);
+    root.inert = true;
+  }
+  const place = esc(ui.remoteLock.place);
+  const message = ui.lockState.message;
+  const body = unauthorized
+    ? `<h1>PC NO AUTORIZADA</h1>
+       <p>Esta carpeta es de <b>${place}</b>, pero esta computadora no está autorizada para usarla.</p>
+       <p class="muted small">Si es la PC nueva del local, el dueño la activa con su PIN maestro (hace falta internet). La PC anterior de ${place} deja de funcionar.</p>`
+    : `<h1>SUCURSAL BLOQUEADA</h1>
+       <p><b>${place}</b> fue bloqueada a distancia por el dueño.</p>
+       ${message ? `<p class="lock-message">${esc(message)}</p>` : ''}`;
+  layer.innerHTML = `
+    <section class="center-card">
+      <div class="logo">${logoSvg(160)}</div>
+      ${body}
+      <form id="master-form" autocomplete="off">
+        <input id="master-pin" class="pin-input" type="password" inputmode="numeric" maxlength="8" aria-label="PIN maestro" placeholder="PIN maestro">
+        <button class="btn primary" type="submit">${unauthorized ? 'AUTORIZAR ESTA PC' : 'DESBLOQUEAR'}</button>
+      </form>
+      ${ui.lockError ? `<p class="error">${esc(ui.lockError)}</p>` : ''}
+      ${unauthorized ? '' : '<p class="muted small">Se destraba solo cuando el dueño lo libera desde su celular.</p>'}
+    </section>`;
+  layer.querySelector('#master-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = layer.querySelector('#master-pin').value.trim();
+    const button = layer.querySelector('#master-form button');
+    if (dashUnauthorized()) {
+      button.disabled = true;
+      button.textContent = 'REVISANDO…';
+      const error = await authorizeDevice(ui.remoteLock, pin);
+      ui.lockError = error;
+      showRemoteLock();
+      if (!error) reportSales(true);
+      return;
+    }
+    if (!(await localMasterOk(pin))) {
+      ui.lockError = 'PIN maestro incorrecto.';
+      return showRemoteLock();
+    }
+    ui.lockError = '';
+    ui.lockState = { ...ui.lockState, override: true };
+    storeLockState(ui.lockState);
+    showRemoteLock();
+  });
+  layer.querySelector('#master-pin').focus();
+}
+
+async function refreshRemoteLock() {
+  ui.lockState = await checkRemoteLock(ui.remoteLock);
+  showRemoteLock();
+  if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+}
+
+function lockStatusText() {
+  const cfg = ui.remoteLock;
+  if (!remoteLockActive(cfg)) return 'Desactivado: esta PC no revisa ninguna planilla.';
+  const st = ui.lockState;
+  if (st.place !== cfg.place) return `Sucursal ${cfg.place}: revisando la planilla…`;
+  const when = st.checkedAt ? new Date(st.checkedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (!st.checkedAt && st.error) return `Sucursal ${cfg.place}: todavía no se pudo leer la planilla. ${st.error}`;
+  let text = st.locked ? (st.override ? 'BLOQUEADA en la planilla, pero destrabada acá con el PIN maestro' : 'BLOQUEADA') : 'Funcionando (no está tildada)';
+  if (when) text += ` · revisado ${when}`;
+  if (st.error) text += ` · Último intento falló: ${st.error}`;
+  else if (st.found === false) text += ` · Ojo: "${cfg.place}" no aparece en la planilla.`;
+  return `Sucursal ${cfg.place}: ${text}`;
+}
+
+function salesStatusText() {
+  const cfg = ui.remoteLock;
+  if (!salesReportActive(cfg)) return 'Ventas a la planilla: desactivado.';
+  const sent = storedSalesSent();
+  if (!sent.at) return 'Ventas a la planilla: todavía no se mandaron.';
+  const when = new Date(sent.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (!sent.ok) return `Ventas a la planilla: falló el ${when}. ${sent.error ?? ''}`;
+  const now = (sent.payload ?? '').split(',')[0].split(':')[1];
+  return `Ventas a la planilla: enviadas el ${when}${now ? ` · mes actual ${formatPrice(Number(now))}` : ''}.`;
+}
+
+function renderRemoteSetup() {
+  const cfg = ui.remoteLock;
+  const link = cfg?.sheet ? `https://docs.google.com/spreadsheets/d/${cfg.sheet}/edit${cfg.gid ? `#gid=${cfg.gid}` : ''}` : '';
+  const authText = cfg?.place
+    ? deviceAuthorized(cfg, ui.auth)
+      ? `Esta PC está autorizada para ${cfg.place} desde el ${new Date(ui.auth.at).toLocaleDateString('es-AR')}.`
+      : `Esta PC todavía no está autorizada para ${cfg.place}.`
+    : 'Esta PC todavía no está autorizada para ninguna sucursal.';
+  root.innerHTML = `
+    <section class="center-card wide remote-setup">
+      <h1>BLOQUEO A DISTANCIA</h1>
+      <p class="muted">Solo para el dueño. Traba el dashboard y los kioscos de esta sucursal desde el celular (tildando su casilla en la planilla), anota las ventas del mes en la planilla y deja que solo esta PC lo haga por esta sucursal.</p>
+      <p class="lock-status">${esc(authText)}<br>${esc(lockStatusText())}<br>${esc(salesStatusText())}</p>
+      <form id="remote-setup-form" autocomplete="off">
+        <label>Link de la planilla de Google
+          <input name="link" type="url" value="${esc(link)}" placeholder="https://docs.google.com/spreadsheets/d/…">
+        </label>
+        <label>Link del script de la planilla (el de "Aplicación web", termina en /exec)
+          <input name="salesUrl" type="url" value="${esc(cfg?.salesUrl ?? '')}" placeholder="https://script.google.com/macros/s/…/exec">
+        </label>
+        <label>Nombre de esta sucursal (igual que en la planilla)
+          <input name="place" value="${esc(cfg?.place ?? '')}" maxlength="40" placeholder="Ej.: RIVADAVIA o PARQUE">
+        </label>
+        <label>PIN maestro (el que elegiste en la planilla: menú FATBOY → Elegir PIN maestro)
+          <input name="master" class="pin-input" type="password" inputmode="numeric" maxlength="8">
+        </label>
+        <div class="row">
+          <button class="btn primary" type="submit">GUARDAR Y AUTORIZAR ESTA PC</button>
+          <button class="btn ghost" type="button" data-action="remote-setup-back">VOLVER</button>
+        </div>
+      </form>
+      ${ui.setupError ? `<p class="error">${esc(ui.setupError)}</p>` : ''}
+      ${ui.setupInfo ? `<p class="ok-text">${esc(ui.setupInfo)}</p>` : ''}
+      <p class="muted small">Para desactivarlo, borrá los links y el nombre y guardá con el PIN maestro.</p>
+    </section>`;
+}
+
+async function saveRemoteSetup(form) {
+  const get = (name) => (form.elements[name]?.value ?? '').trim();
+  const fail = (msg) => {
+    ui.setupError = msg;
+    ui.setupInfo = '';
+    render();
+  };
+  const pin = get('master');
+  if (!/^\d{4,8}$/.test(pin)) return fail('Poné el PIN maestro (4 a 8 números).');
+  const linkText = get('link');
+  const salesText = get('salesUrl');
+  const place = lockPlaceKey(get('place'));
+
+  // Desactivar: alcanza con el PIN maestro guardado en esta PC.
+  if (!linkText && !salesText && !place) {
+    if (ui.remoteLock?.salesUrl && !(await localMasterOk(pin))) return fail('PIN maestro incorrecto.');
+    ui.remoteLock = { sheet: '', gid: '', place: '', salesUrl: '' };
+    storeLockConfig(ui.remoteLock);
+    storeOwnerAuth(null);
+    ui.auth = null;
+    if (ui.dir) await saveNow();
+    ui.setupError = '';
+    ui.setupInfo = 'Guardado. El bloqueo a distancia y el envío de ventas quedaron desactivados.';
+    await refreshRemoteLock();
+    return render();
+  }
+
+  const link = linkText ? parseSheetLink(linkText) : null;
+  if (!link) return fail('Ese link no parece de una planilla de Google. Copialo desde "Compartir" → "Copiar vínculo".');
+  const salesUrl = cleanSalesUrl(salesText);
+  if (!salesUrl) return fail('Falta el link del script: el de "Aplicación web", que termina en /exec.');
+  if (!place) return fail('Falta el nombre de esta sucursal.');
+  const next = { ...link, place, salesUrl };
+
+  ui.setupError = '';
+  ui.setupInfo = 'Autorizando esta PC…';
+  render();
+  // El script revisa el PIN maestro y le da a esta PC su llave. Si esta PC
+  // ya estaba autorizada para lo mismo, alcanza con el PIN guardado acá.
+  const same = deviceAuthorized(next, ui.auth) && (await hashMasterPin(pin)) === ui.auth.master;
+  if (!same) {
+    const error = await authorizeDevice(next, pin);
+    if (error) return fail(error);
+  }
+  ui.remoteLock = next;
+  storeLockConfig(next);
+  if (ui.dir) await saveNow();
+  ui.setupInfo = same ? 'Guardado.' : `Listo: esta PC quedó autorizada para ${place}.`;
+  render();
+  await reportSales(true);
+  ui.lockState = await checkRemoteLock(next);
+  if (ui.lockState.error) ui.setupError = ui.lockState.error;
+  else if (!ui.lockState.found) ui.setupError = `Se lee la planilla, pero no hay ninguna fila "${place}".`;
+  if (!ui.dir) ui.setupError = 'Falta elegir la carpeta del kiosco: sin eso los kioscos no se enteran y no se pueden mandar las ventas.';
+  else {
+    const sent = storedSalesSent();
+    if (sent.ok) ui.setupInfo += ' Ventas del mes enviadas a la planilla.';
+    else if (!ui.setupError) ui.setupError = `Ventas: ${sent.error ?? 'no se pudieron leer los pedidos.'}`;
+  }
+  render();
+  showRemoteLock();
+}
+
+showRemoteLock();
+refreshRemoteLock();
+setInterval(refreshRemoteLock, LOCK_CHECK_MS);
+
+// Ventas del mes a la planilla: cada hora mientras el dashboard está abierto
+// con la carpeta del kiosco (si falla, reintenta a los 10 minutos). Solo la PC
+// autorizada: el script rechaza cualquier otra.
+let reportingSales = false;
+async function reportSales(force = false) {
+  const cfg = ui.remoteLock;
+  if (reportingSales || !salesReportActive(cfg) || !ui.dir || !deviceAuthorized(cfg, ui.auth)) return;
+  const sent = storedSalesSent();
+  const wait = sent.ok && sent.place === cfg.place && sent.url === cfg.salesUrl ? SALES_REPORT_MS : 10 * 60_000;
+  if (!force && sent.at && Date.now() - sent.at < wait) return;
+  reportingSales = true;
+  try {
+    // Si no se pueden leer los pedidos no se manda nada (no pisar con $ 0).
+    if (!(await readOrders())) return;
+    const payload = salesPayload(ui.orders);
+    let res;
+    try {
+      res = await sendSalesReport(cfg, ui.auth.key, payload);
+    } catch (err) {
+      res = { ok: false, error: err?.message ?? String(err) };
+    }
+    storeSalesSent({ at: Date.now(), ok: Boolean(res.ok), error: res.ok ? '' : res.error || 'El script no anotó las ventas.', payload, place: cfg.place, url: cfg.salesUrl });
+    if (res.motivo === 'no_autorizada') {
+      // El dueño autorizó otra PC o la quitó desde la planilla: se traba.
+      storeOwnerAuth(null);
+      ui.auth = null;
+      showRemoteLock();
+    }
+    if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+  } finally {
+    reportingSales = false;
+  }
+}
+setInterval(reportSales, 5 * 60_000);
+setTimeout(reportSales, 30_000);
+
 // Para pruebas.
-window.__dashboard = { ui, saveNow };
+window.__dashboard = { ui, saveNow, openFolder, reportSales };

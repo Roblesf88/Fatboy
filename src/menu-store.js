@@ -13,6 +13,7 @@
 
 import { MISSING_PRICE } from './menu.js';
 import { cleanMusic } from './music.js';
+import { cleanRemoteLock } from './remote-lock.js';
 
 export const MENU_FILE = 'menu-datos.js';
 export const MENU_GLOBAL = 'FATBOY_MENU';
@@ -163,6 +164,9 @@ export function slugify(name) {
  */
 export function serializeMenu(menu, savedAt = new Date().toISOString(), settings = {}) {
   const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, music: cleanMusic(settings.music), ...menu };
+  // Bloqueo a distancia (ver remote-lock.js). Solo se escribe si está cargado.
+  const remoteLock = cleanRemoteLock(settings.remoteLock);
+  if (remoteLock) data.remoteLock = remoteLock;
   return (
     '// Menú del kiosco FATBOY. Lo escribe dashboard.html: no hace falta editarlo a mano.\n' +
     `window.${MENU_GLOBAL} = ${JSON.stringify(data, null, 1)};\n`
@@ -191,5 +195,6 @@ export function readSettings(data) {
   return {
     orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null,
     music: cleanMusic(data?.music),
+    remoteLock: cleanRemoteLock(data?.remoteLock),
   };
 }

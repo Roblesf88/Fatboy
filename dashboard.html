@@ -287,6 +287,25 @@ img.logo { height: auto; border-radius: 50%; }
   .consolidated td { border-color: #ccc; }
 }
 
+/* ---------- bloqueo a distancia ---------- */
+#remote-lock {
+  position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 24px;
+  background: var(--bg);
+}
+#remote-lock .center-card { border-color: var(--red); box-shadow: 0 0 28px rgba(255, 75, 75, 0.45), inset 0 0 0 3px var(--bg), inset 0 0 0 5px var(--yellow); }
+#master-form { display: flex; flex-direction: column; gap: 12px; width: 100%; }
+#master-pin::placeholder { font-size: 1rem; letter-spacing: 0.1em; }
+.lock-message { font-size: 1.15rem; color: var(--yellow); font-weight: 700; }
+.lock-status { padding: 10px 14px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--line); font-size: 0.95rem; }
+.ok-text { color: var(--green); font-weight: 700; }
+#remote-setup-form { display: flex; flex-direction: column; gap: 14px; width: 100%; text-align: left; }
+#remote-setup-form label { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; color: var(--muted); }
+#remote-setup-form input:not(.pin-input) { font: inherit; font-size: 1rem; padding: 10px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); }
+#remote-setup-form .pin-input { font-size: 1.6rem; }
+#remote-setup-form details summary { cursor: pointer; color: var(--cyan); }
+#remote-setup-form details label { margin-top: 10px; }
+#remote-setup-form .row { justify-content: center; align-items: center; }
+
 </style>
   </head>
   <body>
@@ -766,6 +785,372 @@ const MENU = {
   ],
 };
 
+// ---- src/remote-lock.js ----
+// Bloqueo a distancia de una sucursal.
+//
+// El dueño tiene una planilla de Google con una fila por sucursal:
+//
+//   SUCURSAL | BLOQUEADA | MENSAJE
+//   CENTRO   |    ☐      |
+//   PARQUE   |    ☑      | Llamar a Fabián
+//   TODAS    |    ☐      |
+//
+// Cada PC sabe qué sucursal es (lo carga el dueño en el dashboard, con su PIN
+// maestro) y revisa la planilla cada minuto. Si su fila (o TODAS) está
+// tildada, el dashboard y los kioscos de esa sucursal se traban. Desde el
+// celular, con la app de Google Sheets, se tilda o destilda la casilla.
+//
+// La planilla se lee con la "Visualization API" de Google, cargándola como
+// <script> (así funciona abriendo el .html con doble clic, sin servidor).
+// Tiene que estar compartida como "Cualquier persona con el enlace: lector".
+//
+// Si no hay internet, cada PC se queda con el último estado que vio: cortar
+// el cable no destraba nada.
+//
+// PC autorizada: el PIN maestro vive solo en el script de la planilla
+// (planilla/ventas.gs), nunca en la carpeta del kiosco. Cada dashboard pide
+// alta con ese PIN y recibe una llave secreta que guarda en el navegador de
+// esa PC. Una carpeta copiada a otra PC no trae la llave: su dashboard se
+// traba hasta que el dueño ponga el PIN maestro, y al hacerlo la PC anterior
+// queda afuera (una sola PC por sucursal).
+
+const LOCK_CHECK_MS = 60_000;
+const LOCK_TIMEOUT_MS = 15_000;
+const LOCK_ALL = 'TODAS';
+const LOCK_CONFIG_KEY = 'fatboy.bloqueo.config';
+const LOCK_STATE_KEY = 'fatboy.bloqueo.estado';
+
+/** Nombre de sucursal comparable: sin acentos, mayúsculas, espacios simples. */
+function lockPlaceKey(name) {
+  return String(name ?? '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toUpperCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+}
+
+/** Saca el id (y la pestaña) del link de la planilla. */
+function parseSheetLink(link) {
+  const text = String(link ?? '').trim();
+  const m = text.match(/\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/) || text.match(/^([a-zA-Z0-9_-]{30,})$/);
+  if (!m) return null;
+  const gid = text.match(/[#&?]gid=(\d+)/);
+  return { sheet: m[1], gid: gid ? gid[1] : '' };
+}
+
+/**
+ * Ajustes del bloqueo guardados en menu-datos.js. `null` = el archivo no dice
+ * nada (se usa el último conocido); `{ place: '' }` = desactivado a propósito.
+ */
+function cleanRemoteLock(value) {
+  if (!value || typeof value !== 'object') return null;
+  const sheet = typeof value.sheet === 'string' && /^[a-zA-Z0-9_-]{20,}$/.test(value.sheet) ? value.sheet : '';
+  const gid = typeof value.gid === 'string' && /^\d*$/.test(value.gid) ? value.gid : '';
+  const salesUrl = cleanSalesUrl(value.salesUrl);
+  const place = sheet || salesUrl ? lockPlaceKey(value.place) : '';
+  // El PIN maestro ya no viaja en la carpeta (ver arriba).
+  return { sheet: place ? sheet : '', gid: place ? gid : '', place, salesUrl: place ? salesUrl : '' };
+}
+
+function remoteLockActive(cfg) {
+  return Boolean(cfg?.sheet && cfg?.place);
+}
+
+// ---------- ventas del mes a la planilla ----------
+// El dueño pega en la planilla el script de planilla/ventas.gs y lo publica
+// como "aplicación web". El dashboard le manda cada hora el acumulado de
+// ventas brutas del mes (lo mismo que muestra la pestaña Ventas) y el script
+// lo anota en la fila de la sucursal, debajo del mes.
+
+const SALES_REPORT_MS = 60 * 60_000;
+const SALES_SENT_KEY = 'fatboy.ventas.enviadas';
+
+/** Link del script publicado (https://script.google.com/macros/s/…/exec). */
+function cleanSalesUrl(value) {
+  const text = String(value ?? '').trim();
+  return /^https:\/\/script\.google\.com\/(a\/[\w.-]+\/)?macros\/s\/[\w-]{20,}\/exec$/.test(text) ? text : '';
+}
+
+function salesReportActive(cfg) {
+  return Boolean(cfg?.salesUrl && cfg?.place);
+}
+
+function monthOf(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * "2026-12:150000" con el total bruto del mes (pedidos con `at` y `total`).
+ * Los primeros 3 días del mes manda también el mes anterior, para que quede
+ * cerrado con las ventas del último día.
+ */
+function salesPayload(orders, now = new Date()) {
+  const months = [monthOf(now)];
+  if (now.getDate() <= 3) months.push(monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+  const totals = Object.fromEntries(months.map((m) => [m, 0]));
+  for (const o of orders) {
+    const m = monthOf(new Date(o.at));
+    if (m in totals) totals[m] += Number(o.total) || 0;
+  }
+  return months.map((m) => `${m}:${Math.round(totals[m])}`).join(',');
+}
+
+function scriptUrl(url, params, callback, now = Date.now()) {
+  const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return `${url}?${query}&callback=${callback}&t=${now}`;
+}
+
+/** Llama al script de la planilla (como <script>, sin servidor). Devuelve su respuesta. */
+function callScript(url, params, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const name = `__fatboyScript${++lockCallbacks}`;
+    const script = document.createElement('script');
+    let done = false;
+    let timer = null;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      delete window[name];
+      script.remove();
+      fn(value);
+    };
+    window[name] = (res) => finish(resolve, res && typeof res === 'object' ? res : { ok: false });
+    script.onerror = () => finish(reject, new Error('No se pudo llegar al script de la planilla.'));
+    script.onload = () => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(reject, new Error('El script no respondió. ¿Está publicado con acceso "Cualquier persona" y con la versión nueva?')), 1500);
+    };
+    timer = setTimeout(() => finish(reject, new Error('El script tardó demasiado.')), timeoutMs);
+    script.src = scriptUrl(url, params, name);
+    document.head.appendChild(script);
+  });
+}
+
+/** Pide alta de esta PC con el PIN maestro. Devuelve { ok, llave, error, motivo }. */
+function registerDevice(cfg, pin) {
+  return callScript(cfg.salesUrl, { accion: 'alta', sucursal: cfg.place, pin });
+}
+
+/** Manda las ventas con la llave de esta PC. Devuelve { ok, error, motivo }. */
+function sendSalesReport(cfg, key, payload) {
+  return callScript(cfg.salesUrl, { accion: 'ventas', sucursal: cfg.place, llave: key, ventas: payload });
+}
+
+// Alta de esta PC: { place, url, key, master (hash local, para destrabar sin internet), at }.
+const OWNER_AUTH_KEY = 'fatboy.dueno.alta';
+
+function storedOwnerAuth() {
+  const a = readStored(OWNER_AUTH_KEY);
+  return a && typeof a === 'object' && typeof a.key === 'string' && a.key ? a : null;
+}
+
+function storeOwnerAuth(auth) {
+  if (auth) writeStored(OWNER_AUTH_KEY, auth);
+  else {
+    try {
+      localStorage.removeItem(OWNER_AUTH_KEY);
+    } catch {}
+  }
+}
+
+/** ¿Esta PC tiene alta para la sucursal que dice la carpeta? */
+function deviceAuthorized(cfg, auth) {
+  // Sin sucursal o sin script (ajustes viejos, solo bloqueo) no hay a quién pedir alta.
+  if (!cfg?.place || !cfg.salesUrl) return true;
+  return Boolean(auth?.key && auth.place === cfg.place && auth.url === cfg.salesUrl);
+}
+
+/** Último envío: { at, ok, error, payload }. */
+function storedSalesSent() {
+  const s = readStored(SALES_SENT_KEY);
+  return s && typeof s === 'object' ? s : {};
+}
+
+function storeSalesSent(value) {
+  writeStored(SALES_SENT_KEY, value);
+}
+
+/** Dirección de la planilla para leerla como <script>. */
+function lockSheetUrl(cfg, callback, now = Date.now()) {
+  const gid = cfg.gid ? `&gid=${cfg.gid}` : '';
+  return `https://docs.google.com/spreadsheets/d/${cfg.sheet}/gviz/tq?tqx=out:json;responseHandler:${callback}&headers=1${gid}&t=${now}`;
+}
+
+function cellText(cell) {
+  if (!cell) return '';
+  if (typeof cell.v === 'string') return cell.v;
+  if (cell.v == null) return typeof cell.f === 'string' ? cell.f : '';
+  return String(cell.v);
+}
+
+function isTicked(cell) {
+  if (!cell) return false;
+  if (cell.v === true || cell.v === 1) return true;
+  return ['SI', 'S', 'X', 'TRUE', 'VERDADERO', '1', 'BLOQUEADA', 'BLOQUEADO', 'BLOQUEAR'].includes(lockPlaceKey(cellText(cell)));
+}
+
+/**
+ * Lee la tabla que devuelve Google y dice si `place` está bloqueada.
+ * `found` = false si la sucursal no tiene fila (ni hay TODAS tildada).
+ */
+function lockFromTable(table, place) {
+  const key = lockPlaceKey(place);
+  let found = false;
+  let locked = false;
+  let message = '';
+  for (const row of table?.rows ?? []) {
+    const cells = row?.c ?? [];
+    const name = lockPlaceKey(cellText(cells[0]));
+    if (!name || (name !== key && name !== LOCK_ALL && name !== 'TODOS')) continue;
+    if (name === key) found = true;
+    if (isTicked(cells[1])) {
+      locked = true;
+      message = message || cellText(cells[2]).trim().slice(0, 140);
+    }
+  }
+  return { locked, message, found: found || locked };
+}
+
+/** Explica en criollo por qué Google no dejó leer la planilla. */
+function lockSheetError(response) {
+  const err = response?.errors?.[0] ?? {};
+  const reason = String(err.reason ?? '');
+  if (/access_denied|not_authenticated|forbidden|unauthorized|permission/i.test(reason)) {
+    return 'Google no deja leer la planilla porque no está compartida. En la planilla: Compartir → Acceso general → "Cualquier persona con el enlace" → Lector.';
+  }
+  const detail = String(err.detailed_message || err.message || reason || '').replace(/<[^>]*>/g, '').trim().slice(0, 160);
+  return `Google no dejó leer la planilla${detail ? ` (${detail})` : ''}. Revisá que esté compartida con "Cualquier persona con el enlace" como Lector.`;
+}
+
+/** Pide la planilla a Google (como <script>, sin servidor). */
+let lockCallbacks = 0;
+function fetchLockTable(cfg, timeoutMs = LOCK_TIMEOUT_MS) {
+  return new Promise((resolve, reject) => {
+    const name = `__fatboyBloqueo${++lockCallbacks}`;
+    const script = document.createElement('script');
+    let timer = null;
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      delete window[name];
+      script.remove();
+      fn(value);
+    };
+    window[name] = (response) => {
+      if (response?.status === 'error') return finish(reject, new Error(lockSheetError(response)));
+      finish(resolve, response?.table ?? { rows: [] });
+    };
+    script.onerror = () => finish(reject, new Error('Sin conexión con Google.'));
+    // Si la planilla no está compartida, Google devuelve una página de login
+    // y la respuesta nunca llega.
+    script.onload = () => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(reject, new Error('No se pudo leer la planilla. ¿Está compartida con "Cualquier persona con el enlace"?')), 1500);
+    };
+    timer = setTimeout(() => finish(reject, new Error('Google tardó demasiado.')), timeoutMs);
+    script.src = lockSheetUrl(cfg, name);
+    document.head.appendChild(script);
+  });
+}
+
+/** PIN maestro del dueño (distinto del PIN del encargado). */
+async function hashMasterPin(pin) {
+  const bytes = new TextEncoder().encode(`fatboy-dueno:${pin}`);
+  if (globalThis.crypto?.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  let h = 0;
+  for (const b of bytes) h = (h * 31 + b) | 0;
+  return `x${h}`;
+}
+
+function readStored(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key));
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
+/** Últimos ajustes conocidos en esta PC. */
+function storedLockConfig() {
+  return cleanRemoteLock(readStored(LOCK_CONFIG_KEY));
+}
+
+function storeLockConfig(cfg) {
+  if (cfg) writeStored(LOCK_CONFIG_KEY, cfg);
+}
+
+/**
+ * Último estado conocido: { place, locked, message, found, checkedAt, error,
+ * override }. `override` = el dueño lo destrabó acá con el PIN maestro
+ * mientras la planilla seguía tildada; vale hasta que la planilla se destilde.
+ */
+function storedLockState() {
+  const s = readStored(LOCK_STATE_KEY);
+  return s && typeof s === 'object' ? s : { locked: false };
+}
+
+function storeLockState(state) {
+  writeStored(LOCK_STATE_KEY, state);
+}
+
+/** Nuevo estado a partir de lo leído (o del error al leer). */
+function nextLockState(prev, cfg, result, now = Date.now()) {
+  const samePlace = prev?.place === cfg.place;
+  if (result.error) {
+    // Sin conexión: se queda como estaba.
+    return { ...(samePlace ? prev : { locked: false }), place: cfg.place, error: result.error, errorAt: now };
+  }
+  return {
+    place: cfg.place,
+    locked: result.locked,
+    message: result.message,
+    found: result.found,
+    checkedAt: now,
+    error: '',
+    override: result.locked && samePlace ? Boolean(prev.override) : false,
+  };
+}
+
+/** ¿Hay que trabar esta PC? */
+function isLockedNow(state) {
+  return Boolean(state?.locked && !state.override);
+}
+
+/** Revisa la planilla una vez y guarda el resultado. */
+async function checkRemoteLock(cfg) {
+  const prev = storedLockState();
+  if (!remoteLockActive(cfg)) {
+    const off = { locked: false };
+    storeLockState(off);
+    return off;
+  }
+  let result;
+  try {
+    result = lockFromTable(await fetchLockTable(cfg), cfg.place);
+  } catch (err) {
+    result = { error: err?.message ?? String(err) };
+  }
+  const next = nextLockState(prev, cfg, result);
+  storeLockState(next);
+  return next;
+}
+
 // ---- src/menu-store.js ----
 // Menú guardado por el dashboard.
 //
@@ -779,6 +1164,7 @@ const MENU = {
 //   window.FATBOY_MENU = { "version": 1, "savedAt": "...", "burgers": [...], ... };
 //
 // Si el archivo no existe o está roto, el kiosco usa el menú de src/menu.js.
+
 
 
 
@@ -931,6 +1317,9 @@ function slugify(name) {
  */
 function serializeMenu(menu, savedAt = new Date().toISOString(), settings = {}) {
   const data = { version: 1, savedAt, orderReset: settings.orderReset ?? null, music: cleanMusic(settings.music), ...menu };
+  // Bloqueo a distancia (ver remote-lock.js). Solo se escribe si está cargado.
+  const remoteLock = cleanRemoteLock(settings.remoteLock);
+  if (remoteLock) data.remoteLock = remoteLock;
   return (
     '// Menú del kiosco FATBOY. Lo escribe dashboard.html: no hace falta editarlo a mano.\n' +
     `window.${MENU_GLOBAL} = ${JSON.stringify(data, null, 1)};\n`
@@ -959,6 +1348,7 @@ function readSettings(data) {
   return {
     orderReset: typeof data?.orderReset === 'string' ? data.orderReset : null,
     music: cleanMusic(data?.music),
+    remoteLock: cleanRemoteLock(data?.remoteLock),
   };
 }
 
@@ -1824,6 +2214,7 @@ function logoSvg(size = 320) {
 
 
 
+
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
 const LOCK_AFTER_MS = 5 * 60_000;
@@ -1869,6 +2260,13 @@ const ui = {
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
+  remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, salesUrl }
+  auth: storedOwnerAuth(), // alta de esta PC: { place, url, key, master, at }
+  lockState: storedLockState(),
+  lockError: '', // error en la pantalla de bloqueo
+  setupError: '', // error en el panel BLOQUEO A DISTANCIA
+  setupInfo: '',
+  setupBack: 'editor',
 };
 
 const esc = (s) =>
@@ -1916,7 +2314,8 @@ async function submitPin(pin) {
     ui.pinError = '';
     return unlock();
   }
-  if ((await hashPin(pin)) !== storedPin()) {
+  const owner = await localMasterOk(pin);
+  if (!owner && (await hashPin(pin)) !== storedPin()) {
     ui.pinError = 'PIN incorrecto.';
     return render();
   }
@@ -2033,6 +2432,16 @@ async function openFolder() {
     ui.menu = normalizeMenu(data, MENU);
     ui.orderReset = readSettings(data).orderReset;
     ui.music = readSettings(data).music;
+    const lock = readSettings(data).remoteLock;
+    if (lock) {
+      ui.remoteLock = lock;
+      storeLockConfig(lock);
+      // Carpeta de una sucursal en una PC sin alta (por ejemplo, copiada): se traba.
+      showRemoteLock();
+    } else if (ui.remoteLock) {
+      // El archivo no lo tiene (copia vieja o borrado a mano): se vuelve a escribir.
+      scheduleSave();
+    }
     ui.savedAt = data?.savedAt ? new Date(data.savedAt) : null;
     ui.saveState = 'saved';
   } catch {
@@ -2125,7 +2534,7 @@ function saveNow() {
       // createWritable escribe en un temporal y lo reemplaza al cerrar, así el
       // kiosco nunca lee un archivo a medias.
       const out = await handle.createWritable();
-      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music }));
+      await out.write(serializeMenu(menu, undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock }));
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
@@ -2139,7 +2548,7 @@ function saveNow() {
 }
 
 function downloadCopy() {
-  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music })], { type: 'text/javascript' });
+  const blob = new Blob([serializeMenu(normalizeMenu(ui.menu, MENU), undefined, { orderReset: ui.orderReset, music: ui.music, remoteLock: ui.remoteLock })], { type: 'text/javascript' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = MENU_FILE;
@@ -2275,6 +2684,7 @@ function render() {
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
   if (ui.screen === 'orders') return renderOrdersOnly();
+  if (ui.screen === 'remote-setup') return renderRemoteSetup();
   renderEditor();
 }
 
@@ -2502,6 +2912,7 @@ function renderEditor() {
         <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
+        <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>
         <button class="btn ghost" data-action="lock">SALIR</button>
       </div>
     </header>
@@ -2534,8 +2945,9 @@ function renderEditor() {
 // ---------- ventas ----------
 
 // Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+/** Lee los pedidos de todos los kioscos. Devuelve false si no pudo. */
 async function readOrders() {
-  if (!ui.dir?.values) return;
+  if (!ui.dir?.values) return false;
   const orders = [];
   try {
     for await (const handle of ui.dir.values()) {
@@ -2543,7 +2955,10 @@ async function readOrders() {
       orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
     }
     ui.orders = orders;
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
@@ -2820,6 +3235,10 @@ function cardItem(el) {
 }
 
 root.addEventListener('submit', (e) => {
+  if (e.target.id === 'remote-setup-form') {
+    e.preventDefault();
+    return saveRemoteSetup(e.target);
+  }
   if (e.target.id !== 'pin-form') return;
   e.preventDefault();
   submitPin(root.querySelector('#pin').value.trim());
@@ -2837,6 +3256,16 @@ root.addEventListener('click', (e) => {
       return grantPermission();
     case 'lock':
       return lock();
+    case 'remote-setup':
+      if (ui.saveState === 'pending') saveNow();
+      ui.setupBack = ui.screen;
+      ui.setupError = '';
+      ui.setupInfo = '';
+      ui.screen = 'remote-setup';
+      return render();
+    case 'remote-setup-back':
+      ui.screen = ui.setupBack === 'remote-setup' ? 'editor' : ui.setupBack;
+      return render();
     case 'change-pin':
       if (ui.saveState === 'pending') saveNow();
       ui.screen = 'create-pin';
@@ -3009,8 +3438,280 @@ window.addEventListener('beforeunload', (e) => {
 ui.screen = storedPin() ? 'pin' : 'create-pin';
 render();
 
+// ---------- bloqueo a distancia y PC autorizada ----------
+// El dueño tilda la sucursal en su planilla de Google y el dashboard se traba
+// hasta que la destilde, o hasta que ponga acá su PIN maestro. Además, si la
+// carpeta dice que es una sucursal pero esta PC no tiene alta (por ejemplo,
+// una carpeta copiada a otra computadora), el dashboard entero se traba hasta
+// que el dueño la autorice con el PIN maestro (ver remote-lock.js).
+
+function dashUnauthorized() {
+  return Boolean(ui.remoteLock?.place) && !deviceAuthorized(ui.remoteLock, ui.auth);
+}
+
+function dashLocked() {
+  return remoteLockActive(ui.remoteLock) && ui.lockState.place === ui.remoteLock.place && isLockedNow(ui.lockState);
+}
+
+/** PIN maestro contra el hash guardado en esta PC al darle alta (sirve sin internet). */
+async function localMasterOk(pin) {
+  return Boolean(ui.auth?.master) && deviceAuthorized(ui.remoteLock, ui.auth) && (await hashMasterPin(pin)) === ui.auth.master;
+}
+
+/** Alta de esta PC en el script de la planilla. Devuelve '' o el error. */
+async function authorizeDevice(cfg, pin) {
+  if (!cfg.salesUrl) return 'Falta el link del script de la planilla.';
+  let res;
+  try {
+    res = await registerDevice(cfg, pin);
+  } catch (err) {
+    return err?.message ?? String(err);
+  }
+  if (!res?.ok || !res.llave) return res?.error || 'El script no autorizó esta PC.';
+  ui.auth = { place: cfg.place, url: cfg.salesUrl, key: res.llave, master: await hashMasterPin(pin), at: Date.now() };
+  storeOwnerAuth(ui.auth);
+  storeSalesSent({});
+  return '';
+}
+
+function showRemoteLock() {
+  let layer = document.getElementById('remote-lock');
+  const unauthorized = dashUnauthorized();
+  if (!unauthorized && !dashLocked()) {
+    if (layer) {
+      layer.remove();
+      root.inert = false;
+      render();
+    }
+    return;
+  }
+  if (!layer) {
+    // Antes de trabar: guarda lo pendiente y vuelve a pedir el PIN.
+    if (ui.saveState === 'pending') saveNow();
+    if (ui.screen !== 'pin' && ui.screen !== 'create-pin') lock();
+    layer = document.createElement('div');
+    layer.id = 'remote-lock';
+    document.body.appendChild(layer);
+    root.inert = true;
+  }
+  const place = esc(ui.remoteLock.place);
+  const message = ui.lockState.message;
+  const body = unauthorized
+    ? `<h1>PC NO AUTORIZADA</h1>
+       <p>Esta carpeta es de <b>${place}</b>, pero esta computadora no está autorizada para usarla.</p>
+       <p class="muted small">Si es la PC nueva del local, el dueño la activa con su PIN maestro (hace falta internet). La PC anterior de ${place} deja de funcionar.</p>`
+    : `<h1>SUCURSAL BLOQUEADA</h1>
+       <p><b>${place}</b> fue bloqueada a distancia por el dueño.</p>
+       ${message ? `<p class="lock-message">${esc(message)}</p>` : ''}`;
+  layer.innerHTML = `
+    <section class="center-card">
+      <div class="logo">${logoSvg(160)}</div>
+      ${body}
+      <form id="master-form" autocomplete="off">
+        <input id="master-pin" class="pin-input" type="password" inputmode="numeric" maxlength="8" aria-label="PIN maestro" placeholder="PIN maestro">
+        <button class="btn primary" type="submit">${unauthorized ? 'AUTORIZAR ESTA PC' : 'DESBLOQUEAR'}</button>
+      </form>
+      ${ui.lockError ? `<p class="error">${esc(ui.lockError)}</p>` : ''}
+      ${unauthorized ? '' : '<p class="muted small">Se destraba solo cuando el dueño lo libera desde su celular.</p>'}
+    </section>`;
+  layer.querySelector('#master-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const pin = layer.querySelector('#master-pin').value.trim();
+    const button = layer.querySelector('#master-form button');
+    if (dashUnauthorized()) {
+      button.disabled = true;
+      button.textContent = 'REVISANDO…';
+      const error = await authorizeDevice(ui.remoteLock, pin);
+      ui.lockError = error;
+      showRemoteLock();
+      if (!error) reportSales(true);
+      return;
+    }
+    if (!(await localMasterOk(pin))) {
+      ui.lockError = 'PIN maestro incorrecto.';
+      return showRemoteLock();
+    }
+    ui.lockError = '';
+    ui.lockState = { ...ui.lockState, override: true };
+    storeLockState(ui.lockState);
+    showRemoteLock();
+  });
+  layer.querySelector('#master-pin').focus();
+}
+
+async function refreshRemoteLock() {
+  ui.lockState = await checkRemoteLock(ui.remoteLock);
+  showRemoteLock();
+  if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+}
+
+function lockStatusText() {
+  const cfg = ui.remoteLock;
+  if (!remoteLockActive(cfg)) return 'Desactivado: esta PC no revisa ninguna planilla.';
+  const st = ui.lockState;
+  if (st.place !== cfg.place) return `Sucursal ${cfg.place}: revisando la planilla…`;
+  const when = st.checkedAt ? new Date(st.checkedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (!st.checkedAt && st.error) return `Sucursal ${cfg.place}: todavía no se pudo leer la planilla. ${st.error}`;
+  let text = st.locked ? (st.override ? 'BLOQUEADA en la planilla, pero destrabada acá con el PIN maestro' : 'BLOQUEADA') : 'Funcionando (no está tildada)';
+  if (when) text += ` · revisado ${when}`;
+  if (st.error) text += ` · Último intento falló: ${st.error}`;
+  else if (st.found === false) text += ` · Ojo: "${cfg.place}" no aparece en la planilla.`;
+  return `Sucursal ${cfg.place}: ${text}`;
+}
+
+function salesStatusText() {
+  const cfg = ui.remoteLock;
+  if (!salesReportActive(cfg)) return 'Ventas a la planilla: desactivado.';
+  const sent = storedSalesSent();
+  if (!sent.at) return 'Ventas a la planilla: todavía no se mandaron.';
+  const when = new Date(sent.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (!sent.ok) return `Ventas a la planilla: falló el ${when}. ${sent.error ?? ''}`;
+  const now = (sent.payload ?? '').split(',')[0].split(':')[1];
+  return `Ventas a la planilla: enviadas el ${when}${now ? ` · mes actual ${formatPrice(Number(now))}` : ''}.`;
+}
+
+function renderRemoteSetup() {
+  const cfg = ui.remoteLock;
+  const link = cfg?.sheet ? `https://docs.google.com/spreadsheets/d/${cfg.sheet}/edit${cfg.gid ? `#gid=${cfg.gid}` : ''}` : '';
+  const authText = cfg?.place
+    ? deviceAuthorized(cfg, ui.auth)
+      ? `Esta PC está autorizada para ${cfg.place} desde el ${new Date(ui.auth.at).toLocaleDateString('es-AR')}.`
+      : `Esta PC todavía no está autorizada para ${cfg.place}.`
+    : 'Esta PC todavía no está autorizada para ninguna sucursal.';
+  root.innerHTML = `
+    <section class="center-card wide remote-setup">
+      <h1>BLOQUEO A DISTANCIA</h1>
+      <p class="muted">Solo para el dueño. Traba el dashboard y los kioscos de esta sucursal desde el celular (tildando su casilla en la planilla), anota las ventas del mes en la planilla y deja que solo esta PC lo haga por esta sucursal.</p>
+      <p class="lock-status">${esc(authText)}<br>${esc(lockStatusText())}<br>${esc(salesStatusText())}</p>
+      <form id="remote-setup-form" autocomplete="off">
+        <label>Link de la planilla de Google
+          <input name="link" type="url" value="${esc(link)}" placeholder="https://docs.google.com/spreadsheets/d/…">
+        </label>
+        <label>Link del script de la planilla (el de "Aplicación web", termina en /exec)
+          <input name="salesUrl" type="url" value="${esc(cfg?.salesUrl ?? '')}" placeholder="https://script.google.com/macros/s/…/exec">
+        </label>
+        <label>Nombre de esta sucursal (igual que en la planilla)
+          <input name="place" value="${esc(cfg?.place ?? '')}" maxlength="40" placeholder="Ej.: RIVADAVIA o PARQUE">
+        </label>
+        <label>PIN maestro (el que elegiste en la planilla: menú FATBOY → Elegir PIN maestro)
+          <input name="master" class="pin-input" type="password" inputmode="numeric" maxlength="8">
+        </label>
+        <div class="row">
+          <button class="btn primary" type="submit">GUARDAR Y AUTORIZAR ESTA PC</button>
+          <button class="btn ghost" type="button" data-action="remote-setup-back">VOLVER</button>
+        </div>
+      </form>
+      ${ui.setupError ? `<p class="error">${esc(ui.setupError)}</p>` : ''}
+      ${ui.setupInfo ? `<p class="ok-text">${esc(ui.setupInfo)}</p>` : ''}
+      <p class="muted small">Para desactivarlo, borrá los links y el nombre y guardá con el PIN maestro.</p>
+    </section>`;
+}
+
+async function saveRemoteSetup(form) {
+  const get = (name) => (form.elements[name]?.value ?? '').trim();
+  const fail = (msg) => {
+    ui.setupError = msg;
+    ui.setupInfo = '';
+    render();
+  };
+  const pin = get('master');
+  if (!/^\d{4,8}$/.test(pin)) return fail('Poné el PIN maestro (4 a 8 números).');
+  const linkText = get('link');
+  const salesText = get('salesUrl');
+  const place = lockPlaceKey(get('place'));
+
+  // Desactivar: alcanza con el PIN maestro guardado en esta PC.
+  if (!linkText && !salesText && !place) {
+    if (ui.remoteLock?.salesUrl && !(await localMasterOk(pin))) return fail('PIN maestro incorrecto.');
+    ui.remoteLock = { sheet: '', gid: '', place: '', salesUrl: '' };
+    storeLockConfig(ui.remoteLock);
+    storeOwnerAuth(null);
+    ui.auth = null;
+    if (ui.dir) await saveNow();
+    ui.setupError = '';
+    ui.setupInfo = 'Guardado. El bloqueo a distancia y el envío de ventas quedaron desactivados.';
+    await refreshRemoteLock();
+    return render();
+  }
+
+  const link = linkText ? parseSheetLink(linkText) : null;
+  if (!link) return fail('Ese link no parece de una planilla de Google. Copialo desde "Compartir" → "Copiar vínculo".');
+  const salesUrl = cleanSalesUrl(salesText);
+  if (!salesUrl) return fail('Falta el link del script: el de "Aplicación web", que termina en /exec.');
+  if (!place) return fail('Falta el nombre de esta sucursal.');
+  const next = { ...link, place, salesUrl };
+
+  ui.setupError = '';
+  ui.setupInfo = 'Autorizando esta PC…';
+  render();
+  // El script revisa el PIN maestro y le da a esta PC su llave. Si esta PC
+  // ya estaba autorizada para lo mismo, alcanza con el PIN guardado acá.
+  const same = deviceAuthorized(next, ui.auth) && (await hashMasterPin(pin)) === ui.auth.master;
+  if (!same) {
+    const error = await authorizeDevice(next, pin);
+    if (error) return fail(error);
+  }
+  ui.remoteLock = next;
+  storeLockConfig(next);
+  if (ui.dir) await saveNow();
+  ui.setupInfo = same ? 'Guardado.' : `Listo: esta PC quedó autorizada para ${place}.`;
+  render();
+  await reportSales(true);
+  ui.lockState = await checkRemoteLock(next);
+  if (ui.lockState.error) ui.setupError = ui.lockState.error;
+  else if (!ui.lockState.found) ui.setupError = `Se lee la planilla, pero no hay ninguna fila "${place}".`;
+  if (!ui.dir) ui.setupError = 'Falta elegir la carpeta del kiosco: sin eso los kioscos no se enteran y no se pueden mandar las ventas.';
+  else {
+    const sent = storedSalesSent();
+    if (sent.ok) ui.setupInfo += ' Ventas del mes enviadas a la planilla.';
+    else if (!ui.setupError) ui.setupError = `Ventas: ${sent.error ?? 'no se pudieron leer los pedidos.'}`;
+  }
+  render();
+  showRemoteLock();
+}
+
+showRemoteLock();
+refreshRemoteLock();
+setInterval(refreshRemoteLock, LOCK_CHECK_MS);
+
+// Ventas del mes a la planilla: cada hora mientras el dashboard está abierto
+// con la carpeta del kiosco (si falla, reintenta a los 10 minutos). Solo la PC
+// autorizada: el script rechaza cualquier otra.
+let reportingSales = false;
+async function reportSales(force = false) {
+  const cfg = ui.remoteLock;
+  if (reportingSales || !salesReportActive(cfg) || !ui.dir || !deviceAuthorized(cfg, ui.auth)) return;
+  const sent = storedSalesSent();
+  const wait = sent.ok && sent.place === cfg.place && sent.url === cfg.salesUrl ? SALES_REPORT_MS : 10 * 60_000;
+  if (!force && sent.at && Date.now() - sent.at < wait) return;
+  reportingSales = true;
+  try {
+    // Si no se pueden leer los pedidos no se manda nada (no pisar con $ 0).
+    if (!(await readOrders())) return;
+    const payload = salesPayload(ui.orders);
+    let res;
+    try {
+      res = await sendSalesReport(cfg, ui.auth.key, payload);
+    } catch (err) {
+      res = { ok: false, error: err?.message ?? String(err) };
+    }
+    storeSalesSent({ at: Date.now(), ok: Boolean(res.ok), error: res.ok ? '' : res.error || 'El script no anotó las ventas.', payload, place: cfg.place, url: cfg.salesUrl });
+    if (res.motivo === 'no_autorizada') {
+      // El dueño autorizó otra PC o la quitó desde la planilla: se traba.
+      storeOwnerAuth(null);
+      ui.auth = null;
+      showRemoteLock();
+    }
+    if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+  } finally {
+    reportingSales = false;
+  }
+}
+setInterval(reportSales, 5 * 60_000);
+setTimeout(reportSales, 30_000);
+
 // Para pruebas.
-window.__dashboard = { ui, saveNow };
+window.__dashboard = { ui, saveNow, openFolder, reportSales };
 
 })();
 </script>

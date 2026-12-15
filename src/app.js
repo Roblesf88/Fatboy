@@ -41,6 +41,7 @@ import {
   orderKey,
 } from './secret.js';
 import { createGame } from './game.js';
+import { LOCK_CHECK_MS, remoteLockActive, storedLockConfig, storeLockConfig, storedLockState, isLockedNow, checkRemoteLock } from './remote-lock.js';
 
 const root = document.getElementById('app');
 
@@ -80,6 +81,10 @@ function applyOrderReset(data) {
 // Menú: el que guardó el dashboard en menu-datos.js (si existe) o el de
 // src/menu.js.
 let musicSettings = readSettings(null).music;
+// Bloqueo a distancia: ajustes de menu-datos.js o, si no dice nada, los
+// últimos conocidos en esta PC.
+let lockConfig = storedLockConfig();
+let kioskLocked = false;
 function savedMenu() {
   const data = globalThis[MENU_GLOBAL];
   if (!data || typeof data !== 'object') return null;
@@ -87,6 +92,11 @@ function savedMenu() {
     const menu = normalizeMenu(data, MENU);
     applyOrderReset(data);
     musicSettings = readSettings(data).music;
+    const lock = readSettings(data).remoteLock;
+    if (lock) {
+      lockConfig = lock;
+      storeLockConfig(lock);
+    }
     return menu;
   } catch {
     return null;
@@ -406,6 +416,7 @@ function renderControlsHint() {
 }
 
 function render() {
+  if (kioskLocked) return;
   const now = Date.now();
   switch (state.screen) {
     case 'attract':
@@ -489,6 +500,7 @@ function kioskInput(input, player = 1) {
 
 attachInputs(
   (input, player = 1) => {
+    if (kioskLocked) return;
     music.wake();
     if (game) return game.input(input, player);
     if (secret) return secretInput(input);
@@ -716,6 +728,56 @@ async function reloadMenu() {
   refreshMenu();
 }
 setInterval(reloadMenu, MENU_REFRESH_MS);
+
+// ---------- bloqueo a distancia ----------
+// El dueño tilda esta sucursal en su planilla de Google y el kiosco muestra
+// "FUERA DE SERVICIO" hasta que la destilde (ver remote-lock.js). Sin
+// internet se queda como estaba.
+function applyRemoteLock(lockState) {
+  const locked = remoteLockActive(lockConfig) && isLockedNow(lockState);
+  if (locked === kioskLocked) return;
+  kioskLocked = locked;
+  let layer = document.getElementById('remote-lock');
+  if (!locked) {
+    layer?.remove();
+    state = createState(currentMenu(), Date.now());
+    menuChanged = false;
+    render();
+    return;
+  }
+  if (game) closeGame();
+  if (secret) closeSecret();
+  clearTimeout(holdUp?.timer);
+  holdUp = null;
+  music.setTrack(null);
+  layer = document.createElement('div');
+  layer.id = 'remote-lock';
+  layer.innerHTML = `
+    <div class="neon-frame"></div>
+    ${logoSvg(300)}
+    <h1>FUERA DE SERVICIO</h1>
+    <p>Por favor, hacé tu pedido en el mostrador.</p>`;
+  document.body.appendChild(layer);
+}
+let lastLockSheet = null;
+async function refreshRemoteLock() {
+  if (!remoteLockActive(lockConfig)) {
+    lastLockSheet = null;
+    return applyRemoteLock(await checkRemoteLock(lockConfig));
+  }
+  lastLockSheet = `${lockConfig.sheet}|${lockConfig.gid}|${lockConfig.place}`;
+  applyRemoteLock(await checkRemoteLock(lockConfig));
+}
+// Al arrancar se usa el último estado conocido (así reiniciar la PC sin
+// internet no lo destraba) y enseguida se revisa la planilla.
+applyRemoteLock(lockConfig?.place === storedLockState().place ? storedLockState() : { locked: false });
+refreshRemoteLock();
+setInterval(refreshRemoteLock, LOCK_CHECK_MS);
+// Si el dashboard cambió la sucursal o la planilla, se revisa enseguida.
+setInterval(() => {
+  const key = remoteLockActive(lockConfig) ? `${lockConfig.sheet}|${lockConfig.gid}|${lockConfig.place}` : null;
+  if (key !== lastLockSheet) refreshRemoteLock();
+}, MENU_REFRESH_MS);
 
 // ---------- ventas con stock ----------
 // Para que el otro kiosco y el dashboard vean lo vendido, este kiosco escribe
