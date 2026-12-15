@@ -15,6 +15,7 @@ import { DEFAULT_MUSIC, cleanMusic } from './music.js';
 import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
+import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
 
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
@@ -35,7 +36,7 @@ const canUseFolder = typeof window.showDirectoryPicker === 'function';
 const ORG_LOGO_SRC = 'assets/organizacion-robles.webp';
 
 const ui = {
-  screen: 'pin', // pin | create-pin | folder | editor
+  screen: 'pin', // pin | create-pin | folder | editor | orders (solo pedidos, sin PIN)
   pinDraft: null, // primer ingreso al crear un PIN
   pinError: '',
   tab: 'burgers',
@@ -56,6 +57,11 @@ const ui = {
   salesMonth: monthKey(new Date()), // mes que muestra el calendario
   salesFrom: dayKey(new Date()),
   salesTo: dayKey(new Date()),
+  liveOrders: [], // pedidos recientes, para la pestaña Pedidos
+  pickup: emptyPickup(), // retiros.json: qué pedido está listo o entregado
+  pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
+  pickupError: '',
+  knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
 };
 
 const esc = (s) =>
@@ -230,6 +236,7 @@ async function openFolder() {
     return saveNow();
   }
   await readSales();
+  await readPickup();
   ui.screen = 'editor';
   render();
 }
@@ -460,6 +467,7 @@ function render() {
   root.dataset.screen = ui.screen;
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
+  if (ui.screen === 'orders') return renderOrdersOnly();
   renderEditor();
 }
 
@@ -667,12 +675,14 @@ function itemCard(item, idx, cat) {
 function renderEditor() {
   root.dataset.screen = 'editor';
   const sales = ui.tab === 'ventas';
+  const pickupTab = ui.tab === 'pedidos';
   const tab = TABS.find((t) => t.id === ui.tab);
-  const items = sales ? [] : list();
+  const items = sales || pickupTab ? [] : list();
   const tabs =
     TABS.map(
       (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
-    ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>`;
+    ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>` +
+    `<button class="tab pickup-tab ${pickupTab ? 'on' : ''}" data-action="tab" data-tab="pedidos">Pedidos <small>${pickupBoard(ui.liveOrders, ui.pickup).waiting.length || ''}</small></button>`;
   const folder = canUseFolder
     ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
     : `<span class="warn-text small">Este navegador no puede guardar solo en la carpeta: usá Chrome. Mientras tanto, descargá el menú y copialo a mano.</span>`;
@@ -703,7 +713,9 @@ function renderEditor() {
     </div>
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     ${
-      sales
+      pickupTab
+        ? `<div id="pickup">${renderPickup()}</div>`
+        : sales
         ? renderSales()
         : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
     <div class="add-row"><button class="btn add" data-action="add">+ ${esc(tab.add.toUpperCase())}</button></div>
@@ -842,6 +854,155 @@ function setSalesRange(from, to) {
   renderEditor();
 }
 
+// ---------- pedidos en espera y para retirar (ver pickup.js) ----------
+
+const PICKUP_POLL_MS = 3000;
+
+// Lee los pedidos de este mes (y del anterior, por si es la madrugada del 1)
+// y retiros.json.
+async function readPickup() {
+  if (!ui.dir?.values) return;
+  const months = new Set([monthKey(new Date()), monthKey(Date.now() - PICKUP_WINDOW_MS)]);
+  const changes = ui.pickupChanges;
+  const orders = [];
+  try {
+    for await (const handle of ui.dir.values()) {
+      const m = handle.kind === 'file' && ORDERS_FILE_RE.exec(handle.name);
+      if (m && months.has(m[2])) orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
+    }
+    ui.liveOrders = orders;
+  } catch {}
+  try {
+    const saved = parsePickupFile(await (await (await ui.dir.getFileHandle(PICKUP_FILE)).getFile()).text());
+    // Si mientras se leía se marcó algo acá, vale lo de acá.
+    if (saved && changes === ui.pickupChanges) ui.pickup = saved;
+  } catch {}
+}
+
+let pickupWriting = Promise.resolve();
+function writePickup() {
+  pickupWriting = pickupWriting.then(async () => {
+    try {
+      const out = await (await ui.dir.getFileHandle(PICKUP_FILE, { create: true })).createWritable();
+      await out.write(serializePickup(ui.pickup));
+      await out.close();
+      ui.pickupError = '';
+    } catch (err) {
+      ui.pickupError = `No se pudo guardar en la carpeta: ${err?.message ?? err}`;
+    }
+    renderPickupNow();
+  });
+  return pickupWriting;
+}
+
+function markPickup(key, state) {
+  if (!key || !ui.dir) return;
+  ui.pickup = setPickupState(ui.pickup, key, state);
+  ui.pickupChanges += 1;
+  renderPickupNow();
+  writePickup();
+}
+
+const hhmm = (iso) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+
+function pickupCard(order, ready) {
+  const mins = minutesSince(ready ? order.readyAt : order.at);
+  const age = mins === 0 ? 'recién' : `hace ${mins} min`;
+  const late = !ready && mins >= 15 ? 'late' : '';
+  const lines = orderSummary(order)
+    .map((line) => `<li>${esc(line)}</li>`)
+    .join('');
+  const key = esc(order.key);
+  return `
+    <li class="order ${ready ? 'is-ready' : ''} ${late}">
+      <button class="order-main" data-action="${ready ? 'pickup-done' : 'pickup-ready'}" data-key="${key}" title="${ready ? 'Marcar como entregado' : 'Marcar como listo para retirar'}">
+        <span class="order-num">${esc(order.number)}</span>
+        <span class="order-time">${ready ? 'listo' : 'pedido'} ${esc(hhmm(ready ? order.readyAt : order.at))} · ${esc(age)}</span>
+        <ul class="order-items">${lines}</ul>
+        <span class="order-cta">${ready ? 'ENTREGADO ✓' : 'LISTO PARA RETIRAR ▶'}</span>
+      </button>
+      ${
+        ready
+          ? `<button class="link" data-action="pickup-back" data-key="${key}">↩ volver a espera</button>`
+          : `<button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}">quitar</button>`
+      }
+    </li>`;
+}
+
+function renderPickup() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para ver los pedidos, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const { waiting, ready } = pickupBoard(ui.liveOrders, ui.pickup);
+  return `
+    <section class="pickup">
+      <div class="pickup-col waiting">
+        <h2>EN ESPERA <small>${waiting.length}</small></h2>
+        <p class="muted small">Clic en el pedido cuando está listo: pasa a "Para retirar" y aparece en la pantalla de clientes.</p>
+        ${waiting.length ? `<ul class="orders">${waiting.map((o) => pickupCard(o, false)).join('')}</ul>` : '<p class="empty">No hay pedidos en espera.</p>'}
+      </div>
+      <div class="pickup-col ready">
+        <h2>PARA RETIRAR <small>${ready.length}</small></h2>
+        <p class="muted small">Clic cuando el cliente lo retiró. Si nadie lo marca, sale solo de la pantalla a los 30 minutos.</p>
+        ${ready.length ? `<ul class="orders">${ready.map((o) => pickupCard(o, true)).join('')}</ul>` : '<p class="empty">Nada para retirar.</p>'}
+      </div>
+    </section>
+    ${ui.pickupError ? `<p class="error">${esc(ui.pickupError)}</p>` : ''}
+    <p class="muted small foot">Aparecen los pedidos de las últimas 12 horas de los kioscos conectados a la carpeta. Se actualiza solo cada 3 segundos.</p>`;
+}
+
+function renderPickupNow() {
+  const box = root.querySelector('#pickup');
+  if (box) box.innerHTML = renderPickup();
+  const count = root.querySelector('.pickup-tab small');
+  if (count) count.textContent = pickupBoard(ui.liveOrders, ui.pickup).waiting.length || '';
+}
+
+// Un "ding" cuando entra un pedido nuevo (si la PC tiene parlantes).
+function newOrderBeep() {
+  try {
+    const ctx = (newOrderBeep.ctx ??= new AudioContext());
+    for (const [i, freq] of [880, 1320].entries()) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const t = ctx.currentTime + i * 0.12;
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.15, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.3);
+    }
+  } catch {}
+}
+
+async function refreshPickup() {
+  await readPickup();
+  const keys = pickupBoard(ui.liveOrders, ui.pickup).waiting.map((o) => o.key);
+  if (ui.knownWaiting && keys.some((k) => !ui.knownWaiting.has(k))) newOrderBeep();
+  ui.knownWaiting = new Set(keys);
+  renderPickupNow();
+}
+
+setInterval(() => {
+  // También fuera de la pestaña, para el contador y el aviso de pedido nuevo.
+  if (ui.dir && (ui.screen === 'orders' || ui.screen === 'editor')) refreshPickup();
+}, PICKUP_POLL_MS);
+
+// Se pasó el tiempo sin usar el dashboard en la pestaña Pedidos: se puede seguir
+// marcando pedidos, pero para editar el menú pide el PIN.
+function renderOrdersOnly() {
+  root.innerHTML = `
+    <header class="top">
+      <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
+      <h1 class="orders-only-title">PEDIDOS</h1>
+      <div class="top-actions">
+        <button class="btn ghost" data-action="lock" title="Pide el PIN">🔒 EDITAR MENÚ</button>
+      </div>
+    </header>
+    <div id="pickup">${renderPickup()}</div>`;
+}
+
 // ---------- eventos ----------
 
 function cardItem(el) {
@@ -885,7 +1046,17 @@ root.addEventListener('click', (e) => {
       ui.tab = btn.dataset.tab;
       renderEditor();
       if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
+      if (ui.tab === 'pedidos') refreshPickup();
       return;
+    case 'pickup-ready':
+      return markPickup(btn.dataset.key, READY);
+    case 'pickup-done':
+      return markPickup(btn.dataset.key, DELIVERED);
+    case 'pickup-back':
+      return markPickup(btn.dataset.key, null);
+    case 'pickup-remove':
+      if (!window.confirm(`¿Quitar el pedido ${btn.dataset.number} de la lista? (por ejemplo, si no se pagó)`)) return;
+      return markPickup(btn.dataset.key, REMOVED);
     case 'sales-day':
       return setSalesRange(btn.dataset.day, btn.dataset.day);
     case 'sales-month': {
@@ -1013,9 +1184,15 @@ for (const type of ['pointerdown', 'keydown']) {
   window.addEventListener(type, () => (ui.lastActivity = Date.now()), true);
 }
 setInterval(() => {
-  if (ui.screen !== 'pin' && ui.screen !== 'create-pin' && Date.now() - ui.lastActivity > LOCK_AFTER_MS) {
-    lock();
+  if (ui.screen === 'pin' || ui.screen === 'create-pin' || ui.screen === 'orders') return;
+  if (Date.now() - ui.lastActivity <= LOCK_AFTER_MS) return;
+  // En la pestaña Pedidos se puede seguir marcando sin PIN; para el resto lo pide.
+  if (ui.screen === 'editor' && ui.tab === 'pedidos' && ui.dir) {
+    if (ui.saveState === 'pending') saveNow();
+    ui.screen = 'orders';
+    return render();
   }
+  lock();
 }, 5000);
 
 window.addEventListener('beforeunload', (e) => {

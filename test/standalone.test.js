@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { buildStandalone, buildDashboard, KIOSKS, DASHBOARD_FILE } from '../scripts/build-standalone.js';
+import { buildStandalone, buildDashboard, buildScreen, KIOSKS, DASHBOARD_FILE, SCREEN_FILE } from '../scripts/build-standalone.js';
 
 for (const { file, letter } of KIOSKS) {
   test(`${file} está actualizado (correr: npm run build)`, () => {
@@ -30,4 +30,10 @@ test(`${DASHBOARD_FILE} está actualizado (correr: npm run build)`, () => {
 test('los kioscos leen menu-datos.js antes de arrancar', () => {
   const html = buildStandalone();
   assert.ok(html.indexOf('<script src="menu-datos.js"></script>') < html.indexOf('FATBOY_KIOSK_LETTER'));
+});
+
+test(`${SCREEN_FILE} está actualizado (correr: npm run build)`, () => {
+  const committed = readFileSync(new URL(`../${SCREEN_FILE}`, import.meta.url), 'utf8');
+  assert.equal(committed, buildScreen());
+  assert.doesNotMatch(committed, /type="module"/);
 });

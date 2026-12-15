@@ -2,7 +2,8 @@
 // (estilos, código y tipografía adentro) que se abre con doble clic, sin
 // instalar nada. Cada archivo numera sus pedidos con su letra:
 // kiosco.html -> A001, A002…   kiosco2.html -> B001, B002…
-// También genera `dashboard.html` (precios, stock y fotos) de la misma forma.
+// También genera `dashboard.html` (precios, stock, fotos y pedidos) y
+// `pantalla.html` (pantalla de clientes: en espera / para retirar) de la misma forma.
 //
 //   node scripts/build-standalone.js
 //
@@ -20,8 +21,10 @@ export const KIOSKS = [
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
 const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/secret.js', 'src/game.js', 'src/app.js'];
-const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/burger-art.js', 'src/dashboard.js'];
+const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
+const SCREEN_MODULES = ['src/menu.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/pantalla.js'];
+export const SCREEN_FILE = 'pantalla.html';
 
 function stripModuleSyntax(source) {
   return source
@@ -68,6 +71,16 @@ export function buildDashboard() {
   });
 }
 
+export function buildScreen() {
+  return inline({
+    template: 'pantalla.dev.html',
+    stylesheet: 'pantalla.css',
+    entry: 'src/pantalla.js',
+    modules: SCREEN_MODULES,
+    preamble: '',
+  });
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const { file, letter } of KIOSKS) {
     writeFileSync(join(ROOT, file), buildStandalone(letter));
@@ -75,4 +88,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   writeFileSync(join(ROOT, DASHBOARD_FILE), buildDashboard());
   console.log(`Listo: ${DASHBOARD_FILE}`);
+  writeFileSync(join(ROOT, SCREEN_FILE), buildScreen());
+  console.log(`Listo: ${SCREEN_FILE}`);
 }
