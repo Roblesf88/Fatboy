@@ -3,3 +3,5 @@ node_modules/
 menu-datos.js
 ventas-*.js
 pedidos-*.json
+retiros.json
+pantalla-imagenes/

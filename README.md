@@ -74,7 +74,7 @@ Los encoders USB de arcade ("zero delay" y similares) se reconocen como joystick
 
 **Impresora**: la ticketera tiene que estar instalada como **impresora predeterminada** de Windows. Abierto con el `.bat`, Chrome imprime directo sin mostrar el diálogo. Abriendo el `.html` a mano, aparece el diálogo de impresión.
 
-`kiosco.html`, `kiosco2.html` y `dashboard.html` son archivos sueltos que abren con doble clic. Se regeneran con `npm run build` después de cambiar el código o el menú.
+`kiosco.html`, `kiosco2.html`, `dashboard.html` y `pantalla.html` son archivos sueltos que abren con doble clic. Se regeneran con `npm run build` después de cambiar el código o el menú.
 
 ### Para desarrollo
 
@@ -127,6 +127,30 @@ En el dashboard, arriba de la lista, se ve qué kioscos están conectados. Las v
 
 Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas.
 
+## Pedidos en espera y para retirar
+
+### En el dashboard: pestaña **Pedidos** (verde)
+
+- **EN ESPERA**: cada pedido que sale de los kioscos aparece acá, del más viejo al más nuevo, con la hora, hace cuánto se hizo y qué lleva. Pasados 15 minutos la hora se pone en rojo. Suena un "ding" cuando entra uno nuevo.
+- **Clic en el pedido** cuando está listo → pasa a **PARA RETIRAR** y aparece en la pantalla de clientes.
+- En PARA RETIRAR, **clic** cuando el cliente lo retiró (**ENTREGADO**) y sale de la pantalla. Si nadie lo marca, sale solo a los 30 minutos. "↩ volver a espera" deshace un clic equivocado.
+- "quitar" saca un pedido de la lista sin pasar por la pantalla (por ejemplo, si no se pagó).
+- La pestaña muestra cuántos hay en espera. Se actualiza sola cada 3 segundos.
+- Si pasan 5 minutos sin tocar nada **estando en Pedidos**, no se bloquea: queda una vista de **solo pedidos** para seguir marcando. Para editar el menú pide el PIN (botón 🔒 EDITAR MENÚ).
+
+Se ven los pedidos de las últimas 12 horas de los kioscos **conectados a la carpeta** (ver "Stock compartido"). Lo que se marca queda en `retiros.json`, en la carpeta del kiosco.
+
+### Pantalla de clientes: `abrir-pantalla.bat`
+
+Para un televisor o monitor que vean los clientes. Doble clic en **`abrir-pantalla.bat`**: abre `pantalla.html` en Chrome a pantalla completa (para salir: **Alt+F4**).
+
+- **Izquierda**: números **EN ESPERA**. **Derecha**: números **PARA RETIRAR** (el último marcado arriba, titilando). **Medio**: las imágenes, que van cambiando.
+- Cuando la cocina marca un pedido listo, el número aparece en grande ("¡PEDIDO LISTO! A017") unos segundos con un sonido.
+- **Imágenes**: al mover el mouse aparece el botón **CARGAR IMÁGENES**. Ahí se eligen una o varias (JPG, PNG), se borran con ✕ y se elige cada cuántos segundos cambian. Se guardan en la carpeta `pantalla-imagenes`, junto al kiosco. Sin imágenes se ve el logo.
+- **La primera vez** pide elegir la carpeta del kiosco (la misma del dashboard) y dar permiso, igual que el dashboard. Si Chrome ofrece "Permitir en cada visita", elegirlo.
+- Si la pantalla es un **segundo monitor** a la derecha del principal, editar `abrir-pantalla.bat` (clic derecho → Editar) y seguir la indicación de la línea `POSICION`.
+- Si está en otra PC, tiene que abrir `pantalla.html` desde la misma carpeta compartida en red.
+
 ## Menú y precios
 
 El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
@@ -147,6 +171,8 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
 - `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
+- `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
+- `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
 - `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).
 - `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
 - Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).
