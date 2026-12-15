@@ -282,7 +282,7 @@ img.logo { height: auto; border-radius: 50%; }
 /* ---------- bloqueo a distancia ---------- */
 #remote-lock {
   position: fixed; inset: 0; z-index: 100; overflow: auto; padding: 24px;
-  background: rgba(11, 11, 15, 0.97);
+  background: var(--bg);
 }
 #remote-lock .center-card { border-color: var(--red); box-shadow: 0 0 28px rgba(255, 75, 75, 0.45), inset 0 0 0 3px var(--bg), inset 0 0 0 5px var(--yellow); }
 #master-form { display: flex; flex-direction: column; gap: 12px; width: 100%; }

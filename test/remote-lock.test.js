@@ -60,9 +60,9 @@ test('el PIN maestro destraba hasta que el dueño destilde la planilla', () => {
 test('los ajustes viajan en menu-datos.js a los kioscos', () => {
   const remoteLock = { sheet: ID, gid: '7', place: 'parque', master: 'abc123' };
   const data = parseMenuFile(serializeMenu({ burgers: [] }, 'x', { remoteLock }));
-  assert.deepEqual(readSettings(data).remoteLock, { sheet: ID, gid: '7', place: 'PARQUE', master: 'abc123', salesUrl: '' });
+  assert.deepEqual(readSettings(data).remoteLock, { sheet: ID, gid: '7', place: 'PARQUE', salesUrl: '' });
   assert.equal(readSettings(parseMenuFile(serializeMenu({ burgers: [] }, 'x'))).remoteLock, null);
-  assert.deepEqual(cleanRemoteLock({ sheet: ID, place: '' }), { sheet: '', gid: '', place: '', master: '', salesUrl: '' });
+  assert.deepEqual(cleanRemoteLock({ sheet: ID, place: '' }), { sheet: '', gid: '', place: '', salesUrl: '' });
 });
 
 test('la dirección pide la planilla como script', () => {
@@ -75,7 +75,7 @@ test('el PIN maestro no coincide con el mismo número como PIN de encargado', as
   assert.match(await hashMasterPin('1234'), /^[0-9a-f]{64}$/);
 });
 
-import { salesPayload, cleanSalesUrl, salesReportUrl } from '../src/remote-lock.js';
+import { salesPayload, cleanSalesUrl, scriptUrl, deviceAuthorized } from '../src/remote-lock.js';
 
 test('ventas: manda el acumulado bruto del mes', () => {
   const orders = [
@@ -94,12 +94,12 @@ test('ventas: solo acepta el link de "aplicación web" de Google', () => {
   assert.equal(cleanSalesUrl(` ${url} `), url);
   assert.equal(cleanSalesUrl('https://script.google.com/home/projects/abc/edit'), '');
   assert.equal(cleanSalesUrl('https://evil.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec'), '');
-  assert.equal(salesReportUrl(url, 'PARQUE SUR', '2026-12:5', 'cb', 1), `${url}?sucursal=PARQUE%20SUR&ventas=2026-12%3A5&callback=cb&t=1`);
+  assert.equal(scriptUrl(url, { accion: 'ventas', sucursal: 'PARQUE SUR', ventas: '2026-12:5' }, 'cb', 1), `${url}?accion=ventas&sucursal=PARQUE%20SUR&ventas=2026-12%3A5&callback=cb&t=1`);
 });
 
 test('ventas: el link del script viaja con la sucursal aunque no haya bloqueo', () => {
   const salesUrl = 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec';
-  assert.deepEqual(cleanRemoteLock({ place: 'parque', salesUrl }), { sheet: '', gid: '', place: 'PARQUE', master: '', salesUrl });
+  assert.deepEqual(cleanRemoteLock({ place: 'parque', salesUrl }), { sheet: '', gid: '', place: 'PARQUE', salesUrl });
 });
 
 import { lockSheetError } from '../src/remote-lock.js';
@@ -108,4 +108,19 @@ test('si Google no deja leer, dice por qué y cómo compartirla', () => {
   assert.match(lockSheetError({ status: 'error', errors: [{ reason: 'access_denied', message: 'Access denied' }] }), /no está compartida.*Cualquier persona con el enlace/);
   assert.match(lockSheetError({ status: 'error', errors: [{ reason: 'invalid_query', detailed_message: 'Invalid <b>query</b>' }] }), /\(Invalid query\)/);
   assert.match(lockSheetError({ status: 'error' }), /Cualquier persona con el enlace/);
+});
+
+test('el PIN maestro no viaja en la carpeta (menu-datos.js)', () => {
+  const remoteLock = { sheet: ID, place: 'RIVADAVIA', master: 'abc123', salesUrl: 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec' };
+  const text = serializeMenu({ burgers: [] }, 'x', { remoteLock });
+  assert.doesNotMatch(text, /abc123|master/);
+});
+
+test('una carpeta copiada a otra PC no está autorizada', () => {
+  const salesUrl = 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec';
+  const cfg = { sheet: ID, gid: '', place: 'RIVADAVIA', salesUrl };
+  assert.equal(deviceAuthorized(cfg, null), false); // PC nueva: sin llave
+  assert.equal(deviceAuthorized(cfg, { place: 'PARQUE', url: salesUrl, key: 'k' }), false);
+  assert.equal(deviceAuthorized(cfg, { place: 'RIVADAVIA', url: salesUrl, key: 'k' }), true);
+  assert.equal(deviceAuthorized({ place: '' }, null), true);
 });

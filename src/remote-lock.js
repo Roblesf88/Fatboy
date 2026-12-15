@@ -18,6 +18,13 @@
 //
 // Si no hay internet, cada PC se queda con el último estado que vio: cortar
 // el cable no destraba nada.
+//
+// PC autorizada: el PIN maestro vive solo en el script de la planilla
+// (planilla/ventas.gs), nunca en la carpeta del kiosco. Cada dashboard pide
+// alta con ese PIN y recibe una llave secreta que guarda en el navegador de
+// esa PC. Una carpeta copiada a otra PC no trae la llave: su dashboard se
+// traba hasta que el dueño ponga el PIN maestro, y al hacerlo la PC anterior
+// queda afuera (una sola PC por sucursal).
 
 export const LOCK_CHECK_MS = 60_000;
 export const LOCK_TIMEOUT_MS = 15_000;
@@ -55,8 +62,8 @@ export function cleanRemoteLock(value) {
   const gid = typeof value.gid === 'string' && /^\d*$/.test(value.gid) ? value.gid : '';
   const salesUrl = cleanSalesUrl(value.salesUrl);
   const place = sheet || salesUrl ? lockPlaceKey(value.place) : '';
-  const master = typeof value.master === 'string' && /^[0-9a-fx-]{1,80}$/.test(value.master) ? value.master : '';
-  return { sheet: place ? sheet : '', gid: place ? gid : '', place, master, salesUrl: place ? salesUrl : '' };
+  // El PIN maestro ya no viaja en la carpeta (ver arriba).
+  return { sheet: place ? sheet : '', gid: place ? gid : '', place, salesUrl: place ? salesUrl : '' };
 }
 
 export function remoteLockActive(cfg) {
@@ -102,14 +109,15 @@ export function salesPayload(orders, now = new Date()) {
   return months.map((m) => `${m}:${Math.round(totals[m])}`).join(',');
 }
 
-export function salesReportUrl(url, place, payload, callback, now = Date.now()) {
-  return `${url}?sucursal=${encodeURIComponent(place)}&ventas=${encodeURIComponent(payload)}&callback=${callback}&t=${now}`;
+export function scriptUrl(url, params, callback, now = Date.now()) {
+  const query = Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  return `${url}?${query}&callback=${callback}&t=${now}`;
 }
 
-/** Manda las ventas al script (como <script>, sin servidor). */
-export function sendSalesReport(cfg, payload, timeoutMs = 30_000) {
+/** Llama al script de la planilla (como <script>, sin servidor). Devuelve su respuesta. */
+export function callScript(url, params, timeoutMs = 30_000) {
   return new Promise((resolve, reject) => {
-    const name = `__fatboyVentas${++lockCallbacks}`;
+    const name = `__fatboyScript${++lockCallbacks}`;
     const script = document.createElement('script');
     let done = false;
     let timer = null;
@@ -121,17 +129,51 @@ export function sendSalesReport(cfg, payload, timeoutMs = 30_000) {
       script.remove();
       fn(value);
     };
-    window[name] = (res) => (res?.ok ? finish(resolve, res) : finish(reject, new Error(res?.error || 'El script no anotó las ventas.')));
-    script.onerror = () => finish(reject, new Error('No se pudo llegar al script de ventas.'));
+    window[name] = (res) => finish(resolve, res && typeof res === 'object' ? res : { ok: false });
+    script.onerror = () => finish(reject, new Error('No se pudo llegar al script de la planilla.'));
     script.onload = () => {
       if (done) return;
       clearTimeout(timer);
-      timer = setTimeout(() => finish(reject, new Error('El script no respondió. ¿Está publicado con acceso "Cualquier persona"?')), 1500);
+      timer = setTimeout(() => finish(reject, new Error('El script no respondió. ¿Está publicado con acceso "Cualquier persona" y con la versión nueva?')), 1500);
     };
     timer = setTimeout(() => finish(reject, new Error('El script tardó demasiado.')), timeoutMs);
-    script.src = salesReportUrl(cfg.salesUrl, cfg.place, payload, name);
+    script.src = scriptUrl(url, params, name);
     document.head.appendChild(script);
   });
+}
+
+/** Pide alta de esta PC con el PIN maestro. Devuelve { ok, llave, error, motivo }. */
+export function registerDevice(cfg, pin) {
+  return callScript(cfg.salesUrl, { accion: 'alta', sucursal: cfg.place, pin });
+}
+
+/** Manda las ventas con la llave de esta PC. Devuelve { ok, error, motivo }. */
+export function sendSalesReport(cfg, key, payload) {
+  return callScript(cfg.salesUrl, { accion: 'ventas', sucursal: cfg.place, llave: key, ventas: payload });
+}
+
+// Alta de esta PC: { place, url, key, master (hash local, para destrabar sin internet), at }.
+const OWNER_AUTH_KEY = 'fatboy.dueno.alta';
+
+export function storedOwnerAuth() {
+  const a = readStored(OWNER_AUTH_KEY);
+  return a && typeof a === 'object' && typeof a.key === 'string' && a.key ? a : null;
+}
+
+export function storeOwnerAuth(auth) {
+  if (auth) writeStored(OWNER_AUTH_KEY, auth);
+  else {
+    try {
+      localStorage.removeItem(OWNER_AUTH_KEY);
+    } catch {}
+  }
+}
+
+/** ¿Esta PC tiene alta para la sucursal que dice la carpeta? */
+export function deviceAuthorized(cfg, auth) {
+  // Sin sucursal o sin script (ajustes viejos, solo bloqueo) no hay a quién pedir alta.
+  if (!cfg?.place || !cfg.salesUrl) return true;
+  return Boolean(auth?.key && auth.place === cfg.place && auth.url === cfg.salesUrl);
 }
 
 /** Último envío: { at, ok, error, payload }. */
