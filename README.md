@@ -181,6 +181,21 @@ Sirve para trabar **una sucursal sola** (el dashboard y sus kioscos) desde el ce
 - Para apagarlo en una sucursal: BLOQUEO A DISTANCIA → borrar link y nombre → guardar con el PIN maestro.
 - Es una traba para el uso normal, no una caja fuerte: alguien que sepa de computación y tenga la PC en la mano puede borrar los datos de Chrome. Para eso, el respaldo es entrar a la PC con Chrome Remote Desktop o AnyDesk.
 
+### Ventas del mes en la misma planilla
+
+Cada dashboard puede anotar en la planilla el **acumulado de ventas brutas del mes** de su sucursal (lo mismo que muestra la pestaña Ventas), en la fila de la sucursal y debajo del mes (fila 1: "diciembre 26", "enero 27"…). Si falta la columna del mes, la agrega al final.
+
+**Una sola vez, en la compu:**
+
+1. En la planilla: **Extensiones → Apps Script**. Borrar lo que haya, pegar todo [`planilla/ventas.gs`](planilla/ventas.gs) y guardar (ícono del disquete).
+2. **Implementar → Nueva implementación** → engranaje → **Aplicación web**. Ejecutar como: **Yo**. Quién tiene acceso: **Cualquier persona**. **Implementar**.
+3. Google pide permiso: **Autorizar acceso** → tu cuenta → **Configuración avanzada** → **Ir a … (no seguro)** → **Permitir**. (Dice "no seguro" porque el script es tuyo y no está verificado por Google.)
+4. Copiar la **URL de la aplicación web** (termina en `/exec`).
+
+**En cada sucursal:** dashboard → **BLOQUEO A DISTANCIA** → pegarla en **Link del script de ventas** → guardar con el PIN maestro. Manda el total en el momento y después **cada hora** mientras el dashboard está abierto con la carpeta del kiosco, así a la noche la planilla tiene el día completo. Los primeros 3 días de cada mes también cierra el mes anterior. Si no puede leer los pedidos no manda nada (nunca pisa el número con $ 0).
+
+Son los pedidos hechos en los kioscos (se cobran en caja), igual que la pestaña Ventas.
+
 ## Menú y precios
 
 El menú se edita desde el dashboard y queda en `menu-datos.js`. Si ese archivo no existe, el kiosco usa el menú de fábrica de [`src/menu.js`](src/menu.js), que tiene la misma forma:
@@ -200,7 +215,8 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/input.js`: mapeo de teclado y joystick.
 - `src/app.js`: dibuja cada pantalla y relee `menu-datos.js`.
 - `src/menu-store.js`: lectura, validación y escritura de `menu-datos.js`. Testeado.
-- `src/remote-lock.js`: bloqueo a distancia por sucursal (planilla de Google + PIN maestro). Testeado.
+- `src/remote-lock.js`: bloqueo a distancia por sucursal (planilla de Google + PIN maestro) y envío de ventas del mes. Testeado.
+- `planilla/ventas.gs`: script para pegar en la planilla de Google (anota las ventas del mes).
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).

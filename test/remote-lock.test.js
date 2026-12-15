@@ -60,9 +60,9 @@ test('el PIN maestro destraba hasta que el dueño destilde la planilla', () => {
 test('los ajustes viajan en menu-datos.js a los kioscos', () => {
   const remoteLock = { sheet: ID, gid: '7', place: 'parque', master: 'abc123' };
   const data = parseMenuFile(serializeMenu({ burgers: [] }, 'x', { remoteLock }));
-  assert.deepEqual(readSettings(data).remoteLock, { sheet: ID, gid: '7', place: 'PARQUE', master: 'abc123' });
+  assert.deepEqual(readSettings(data).remoteLock, { sheet: ID, gid: '7', place: 'PARQUE', master: 'abc123', salesUrl: '' });
   assert.equal(readSettings(parseMenuFile(serializeMenu({ burgers: [] }, 'x'))).remoteLock, null);
-  assert.deepEqual(cleanRemoteLock({ sheet: ID, place: '' }), { sheet: '', gid: '', place: '', master: '' });
+  assert.deepEqual(cleanRemoteLock({ sheet: ID, place: '' }), { sheet: '', gid: '', place: '', master: '', salesUrl: '' });
 });
 
 test('la dirección pide la planilla como script', () => {
@@ -73,4 +73,31 @@ test('la dirección pide la planilla como script', () => {
 test('el PIN maestro no coincide con el mismo número como PIN de encargado', async () => {
   assert.notEqual(await hashMasterPin('1234'), await hashMasterPin('4321'));
   assert.match(await hashMasterPin('1234'), /^[0-9a-f]{64}$/);
+});
+
+import { salesPayload, cleanSalesUrl, salesReportUrl } from '../src/remote-lock.js';
+
+test('ventas: manda el acumulado bruto del mes', () => {
+  const orders = [
+    { at: new Date(2026, 11, 1, 12).toISOString(), total: 1000 },
+    { at: new Date(2026, 11, 15, 20).toISOString(), total: 2500 },
+    { at: new Date(2026, 10, 30, 22).toISOString(), total: 999 },
+  ];
+  assert.equal(salesPayload(orders, new Date(2026, 11, 15, 23)), '2026-12:3500');
+  // Los primeros 3 días también cierra el mes anterior.
+  assert.equal(salesPayload(orders, new Date(2026, 11, 2, 9)), '2026-12:3500,2026-11:999');
+  assert.equal(salesPayload([], new Date(2027, 0, 1)), '2027-01:0,2026-12:0');
+});
+
+test('ventas: solo acepta el link de "aplicación web" de Google', () => {
+  const url = 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec';
+  assert.equal(cleanSalesUrl(` ${url} `), url);
+  assert.equal(cleanSalesUrl('https://script.google.com/home/projects/abc/edit'), '');
+  assert.equal(cleanSalesUrl('https://evil.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec'), '');
+  assert.equal(salesReportUrl(url, 'PARQUE SUR', '2026-12:5', 'cb', 1), `${url}?sucursal=PARQUE%20SUR&ventas=2026-12%3A5&callback=cb&t=1`);
+});
+
+test('ventas: el link del script viaja con la sucursal aunque no haya bloqueo', () => {
+  const salesUrl = 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec';
+  assert.deepEqual(cleanRemoteLock({ place: 'parque', salesUrl }), { sheet: '', gid: '', place: 'PARQUE', master: '', salesUrl });
 });

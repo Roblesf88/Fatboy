@@ -53,13 +53,95 @@ export function cleanRemoteLock(value) {
   if (!value || typeof value !== 'object') return null;
   const sheet = typeof value.sheet === 'string' && /^[a-zA-Z0-9_-]{20,}$/.test(value.sheet) ? value.sheet : '';
   const gid = typeof value.gid === 'string' && /^\d*$/.test(value.gid) ? value.gid : '';
-  const place = sheet ? lockPlaceKey(value.place) : '';
+  const salesUrl = cleanSalesUrl(value.salesUrl);
+  const place = sheet || salesUrl ? lockPlaceKey(value.place) : '';
   const master = typeof value.master === 'string' && /^[0-9a-fx-]{1,80}$/.test(value.master) ? value.master : '';
-  return { sheet: place ? sheet : '', gid: place ? gid : '', place, master };
+  return { sheet: place ? sheet : '', gid: place ? gid : '', place, master, salesUrl: place ? salesUrl : '' };
 }
 
 export function remoteLockActive(cfg) {
   return Boolean(cfg?.sheet && cfg?.place);
+}
+
+// ---------- ventas del mes a la planilla ----------
+// El dueño pega en la planilla el script de planilla/ventas.gs y lo publica
+// como "aplicación web". El dashboard le manda cada hora el acumulado de
+// ventas brutas del mes (lo mismo que muestra la pestaña Ventas) y el script
+// lo anota en la fila de la sucursal, debajo del mes.
+
+export const SALES_REPORT_MS = 60 * 60_000;
+const SALES_SENT_KEY = 'fatboy.ventas.enviadas';
+
+/** Link del script publicado (https://script.google.com/macros/s/…/exec). */
+export function cleanSalesUrl(value) {
+  const text = String(value ?? '').trim();
+  return /^https:\/\/script\.google\.com\/(a\/[\w.-]+\/)?macros\/s\/[\w-]{20,}\/exec$/.test(text) ? text : '';
+}
+
+export function salesReportActive(cfg) {
+  return Boolean(cfg?.salesUrl && cfg?.place);
+}
+
+function monthOf(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/**
+ * "2026-12:150000" con el total bruto del mes (pedidos con `at` y `total`).
+ * Los primeros 3 días del mes manda también el mes anterior, para que quede
+ * cerrado con las ventas del último día.
+ */
+export function salesPayload(orders, now = new Date()) {
+  const months = [monthOf(now)];
+  if (now.getDate() <= 3) months.push(monthOf(new Date(now.getFullYear(), now.getMonth() - 1, 1)));
+  const totals = Object.fromEntries(months.map((m) => [m, 0]));
+  for (const o of orders) {
+    const m = monthOf(new Date(o.at));
+    if (m in totals) totals[m] += Number(o.total) || 0;
+  }
+  return months.map((m) => `${m}:${Math.round(totals[m])}`).join(',');
+}
+
+export function salesReportUrl(url, place, payload, callback, now = Date.now()) {
+  return `${url}?sucursal=${encodeURIComponent(place)}&ventas=${encodeURIComponent(payload)}&callback=${callback}&t=${now}`;
+}
+
+/** Manda las ventas al script (como <script>, sin servidor). */
+export function sendSalesReport(cfg, payload, timeoutMs = 30_000) {
+  return new Promise((resolve, reject) => {
+    const name = `__fatboyVentas${++lockCallbacks}`;
+    const script = document.createElement('script');
+    let done = false;
+    let timer = null;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      delete window[name];
+      script.remove();
+      fn(value);
+    };
+    window[name] = (res) => (res?.ok ? finish(resolve, res) : finish(reject, new Error(res?.error || 'El script no anotó las ventas.')));
+    script.onerror = () => finish(reject, new Error('No se pudo llegar al script de ventas.'));
+    script.onload = () => {
+      if (done) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(reject, new Error('El script no respondió. ¿Está publicado con acceso "Cualquier persona"?')), 1500);
+    };
+    timer = setTimeout(() => finish(reject, new Error('El script tardó demasiado.')), timeoutMs);
+    script.src = salesReportUrl(cfg.salesUrl, cfg.place, payload, name);
+    document.head.appendChild(script);
+  });
+}
+
+/** Último envío: { at, ok, error, payload }. */
+export function storedSalesSent() {
+  const s = readStored(SALES_SENT_KEY);
+  return s && typeof s === 'object' ? s : {};
+}
+
+export function storeSalesSent(value) {
+  writeStored(SALES_SENT_KEY, value);
 }
 
 /** Dirección de la planilla para leerla como <script>. */

@@ -27,6 +27,13 @@ import {
   isLockedNow,
   checkRemoteLock,
   hashMasterPin,
+  cleanSalesUrl,
+  salesReportActive,
+  salesPayload,
+  sendSalesReport,
+  storedSalesSent,
+  storeSalesSent,
+  SALES_REPORT_MS,
 } from './remote-lock.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
 
@@ -757,8 +764,9 @@ function renderEditor() {
 // ---------- ventas ----------
 
 // Lee todos los pedidos-X-AAAA-MM.json de la carpeta.
+/** Lee los pedidos de todos los kioscos. Devuelve false si no pudo. */
 async function readOrders() {
-  if (!ui.dir?.values) return;
+  if (!ui.dir?.values) return false;
   const orders = [];
   try {
     for await (const handle of ui.dir.values()) {
@@ -766,7 +774,10 @@ async function readOrders() {
       orders.push(...parseOrdersFile(await (await handle.getFile()).text()));
     }
     ui.orders = orders;
-  } catch {}
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 const WEEKDAYS = ['LU', 'MA', 'MI', 'JU', 'VI', 'SÁ', 'DO'];
@@ -1322,6 +1333,17 @@ function lockStatusText() {
   return `Sucursal ${cfg.place}: ${text}`;
 }
 
+function salesStatusText() {
+  const cfg = ui.remoteLock;
+  if (!salesReportActive(cfg)) return 'Ventas a la planilla: desactivado.';
+  const sent = storedSalesSent();
+  if (!sent.at) return 'Ventas a la planilla: todavía no se mandaron.';
+  const when = new Date(sent.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  if (!sent.ok) return `Ventas a la planilla: falló el ${when}. ${sent.error ?? ''}`;
+  const now = (sent.payload ?? '').split(',')[0].split(':')[1];
+  return `Ventas a la planilla: enviadas el ${when}${now ? ` · mes actual ${formatPrice(Number(now))}` : ''}.`;
+}
+
 function renderRemoteSetup() {
   const cfg = ui.remoteLock;
   const hasMaster = Boolean(cfg?.master);
@@ -1330,10 +1352,13 @@ function renderRemoteSetup() {
     <section class="center-card wide remote-setup">
       <h1>BLOQUEO A DISTANCIA</h1>
       <p class="muted">Solo para el dueño. Con esto podés trabar el dashboard y los kioscos de esta sucursal desde el celular, tildando una casilla en una planilla de Google. Se destraba destildándola o con el PIN maestro.</p>
-      <p class="lock-status">${esc(lockStatusText())}</p>
+      <p class="lock-status">${esc(lockStatusText())}<br>${esc(salesStatusText())}</p>
       <form id="remote-setup-form" autocomplete="off">
         <label>Link de la planilla de Google
           <input name="link" type="url" value="${esc(link)}" placeholder="https://docs.google.com/spreadsheets/d/…">
+        </label>
+        <label>Link del script de ventas (opcional: manda las ventas del mes a la planilla)
+          <input name="salesUrl" type="url" value="${esc(cfg?.salesUrl ?? '')}" placeholder="https://script.google.com/macros/s/…/exec">
         </label>
         <label>Nombre de esta sucursal (igual que en la planilla)
           <input name="place" value="${esc(cfg?.place ?? '')}" maxlength="40" placeholder="Ej.: CENTRO o PARQUE">
@@ -1356,7 +1381,7 @@ function renderRemoteSetup() {
       </form>
       ${ui.setupError ? `<p class="error">${esc(ui.setupError)}</p>` : ''}
       ${ui.setupInfo ? `<p class="ok-text">${esc(ui.setupInfo)}</p>` : ''}
-      <p class="muted small">Para desactivarlo, borrá el link y el nombre y guardá con el PIN maestro.</p>
+      <p class="muted small">Para desactivarlo, borrá los links y el nombre y guardá con el PIN maestro.</p>
     </section>`;
 }
 
@@ -1380,22 +1405,35 @@ async function saveRemoteSetup(form) {
     master = await hashMasterPin(new1);
   }
   const linkText = get('link');
+  const salesText = get('salesUrl');
   const place = lockPlaceKey(get('place'));
   let next;
-  if (!linkText && !place) {
-    next = { sheet: '', gid: '', place: '', master };
+  if (!linkText && !salesText && !place) {
+    next = { sheet: '', gid: '', place: '', master, salesUrl: '' };
   } else {
-    const link = parseSheetLink(linkText);
+    const link = linkText ? parseSheetLink(linkText) : { sheet: '', gid: '' };
     if (!link) return fail('Ese link no parece de una planilla de Google. Copialo desde "Compartir" → "Copiar vínculo".');
+    const salesUrl = cleanSalesUrl(salesText);
+    if (salesText && !salesUrl) return fail('El link del script de ventas tiene que ser el de "Aplicación web", que termina en /exec.');
+    if (!linkText && !salesUrl) return fail('Falta el link de la planilla.');
     if (!place) return fail('Falta el nombre de esta sucursal.');
-    next = { ...link, place, master };
+    next = { ...link, place, master, salesUrl };
   }
   ui.remoteLock = next;
   storeLockConfig(next);
   if (ui.dir) await saveNow();
   ui.setupError = '';
+  if (salesReportActive(next)) await reportSales(true);
+  const salesNote = () => {
+    if (!salesReportActive(next)) return;
+    if (!ui.dir) return void (ui.setupError = 'Para mandar las ventas falta elegir la carpeta del kiosco.');
+    const sent = storedSalesSent();
+    if (sent.ok) ui.setupInfo += ' Ventas del mes enviadas a la planilla.';
+    else ui.setupError = `Ventas: ${sent.error ?? 'no se pudieron leer los pedidos.'}`;
+  };
   if (!remoteLockActive(next)) {
     ui.setupInfo = 'Guardado. El bloqueo a distancia quedó desactivado.';
+    salesNote();
     await refreshRemoteLock();
     return render();
   }
@@ -1405,6 +1443,7 @@ async function saveRemoteSetup(form) {
   if (ui.lockState.error) ui.setupError = ui.lockState.error;
   else ui.setupInfo = ui.lockState.found ? 'Listo: la planilla se lee bien.' : `Se lee la planilla, pero no hay ninguna fila "${next.place}".`;
   if (!ui.dir) ui.setupInfo += ' Ojo: no hay carpeta del kiosco elegida, así que los kioscos todavía no se enteran.';
+  salesNote();
   render();
   showRemoteLock();
 }
@@ -1412,6 +1451,34 @@ async function saveRemoteSetup(form) {
 showRemoteLock();
 refreshRemoteLock();
 setInterval(refreshRemoteLock, LOCK_CHECK_MS);
+
+// Ventas del mes a la planilla: cada hora mientras el dashboard está abierto
+// con la carpeta del kiosco (si falla, reintenta a los 10 minutos).
+let reportingSales = false;
+async function reportSales(force = false) {
+  const cfg = ui.remoteLock;
+  if (reportingSales || !salesReportActive(cfg) || !ui.dir) return;
+  const sent = storedSalesSent();
+  const wait = sent.ok && sent.place === cfg.place && sent.url === cfg.salesUrl ? SALES_REPORT_MS : 10 * 60_000;
+  if (!force && sent.at && Date.now() - sent.at < wait) return;
+  reportingSales = true;
+  try {
+    // Si no se pueden leer los pedidos no se manda nada (no pisar con $ 0).
+    if (!(await readOrders())) return;
+    const payload = salesPayload(ui.orders);
+    try {
+      await sendSalesReport(cfg, payload);
+      storeSalesSent({ at: Date.now(), ok: true, payload, place: cfg.place, url: cfg.salesUrl });
+    } catch (err) {
+      storeSalesSent({ at: Date.now(), ok: false, error: err?.message ?? String(err), payload, place: cfg.place, url: cfg.salesUrl });
+    }
+    if (ui.screen === 'remote-setup' && !root.contains(document.activeElement?.closest?.('form'))) render();
+  } finally {
+    reportingSales = false;
+  }
+}
+setInterval(reportSales, 5 * 60_000);
+setTimeout(reportSales, 30_000);
 
 // Para pruebas.
 window.__dashboard = { ui, saveNow };
