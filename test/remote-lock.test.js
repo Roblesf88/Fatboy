@@ -101,3 +101,11 @@ test('ventas: el link del script viaja con la sucursal aunque no haya bloqueo', 
   const salesUrl = 'https://script.google.com/macros/s/AKfycbx1234567890abcdefghijklmnop/exec';
   assert.deepEqual(cleanRemoteLock({ place: 'parque', salesUrl }), { sheet: '', gid: '', place: 'PARQUE', master: '', salesUrl });
 });
+
+import { lockSheetError } from '../src/remote-lock.js';
+
+test('si Google no deja leer, dice por qué y cómo compartirla', () => {
+  assert.match(lockSheetError({ status: 'error', errors: [{ reason: 'access_denied', message: 'Access denied' }] }), /no está compartida.*Cualquier persona con el enlace/);
+  assert.match(lockSheetError({ status: 'error', errors: [{ reason: 'invalid_query', detailed_message: 'Invalid <b>query</b>' }] }), /\(Invalid query\)/);
+  assert.match(lockSheetError({ status: 'error' }), /Cualquier persona con el enlace/);
+});

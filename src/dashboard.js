@@ -1326,6 +1326,7 @@ function lockStatusText() {
   const st = ui.lockState;
   if (st.place !== cfg.place) return `Sucursal ${cfg.place}: revisando la planilla…`;
   const when = st.checkedAt ? new Date(st.checkedAt).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
+  if (!st.checkedAt && st.error) return `Sucursal ${cfg.place}: todavía no se pudo leer la planilla. ${st.error}`;
   let text = st.locked ? (st.override ? 'BLOQUEADA en la planilla, pero destrabada acá con el PIN maestro' : 'BLOQUEADA') : 'Funcionando (no está tildada)';
   if (when) text += ` · revisado ${when}`;
   if (st.error) text += ` · Último intento falló: ${st.error}`;
@@ -1440,7 +1441,10 @@ async function saveRemoteSetup(form) {
   ui.setupInfo = 'Guardado. Revisando la planilla…';
   render();
   ui.lockState = await checkRemoteLock(next);
-  if (ui.lockState.error) ui.setupError = ui.lockState.error;
+  if (ui.lockState.error) {
+    ui.setupError = ui.lockState.error;
+    ui.setupInfo = 'Guardado, pero todavía no se pudo leer la planilla.';
+  }
   else ui.setupInfo = ui.lockState.found ? 'Listo: la planilla se lee bien.' : `Se lee la planilla, pero no hay ninguna fila "${next.place}".`;
   if (!ui.dir) ui.setupInfo += ' Ojo: no hay carpeta del kiosco elegida, así que los kioscos todavía no se enteran.';
   salesNote();

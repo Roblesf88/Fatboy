@@ -185,6 +185,17 @@ export function lockFromTable(table, place) {
   return { locked, message, found: found || locked };
 }
 
+/** Explica en criollo por qué Google no dejó leer la planilla. */
+export function lockSheetError(response) {
+  const err = response?.errors?.[0] ?? {};
+  const reason = String(err.reason ?? '');
+  if (/access_denied|not_authenticated|forbidden|unauthorized|permission/i.test(reason)) {
+    return 'Google no deja leer la planilla porque no está compartida. En la planilla: Compartir → Acceso general → "Cualquier persona con el enlace" → Lector.';
+  }
+  const detail = String(err.detailed_message || err.message || reason || '').replace(/<[^>]*>/g, '').trim().slice(0, 160);
+  return `Google no dejó leer la planilla${detail ? ` (${detail})` : ''}. Revisá que esté compartida con "Cualquier persona con el enlace" como Lector.`;
+}
+
 /** Pide la planilla a Google (como <script>, sin servidor). */
 let lockCallbacks = 0;
 export function fetchLockTable(cfg, timeoutMs = LOCK_TIMEOUT_MS) {
@@ -202,7 +213,7 @@ export function fetchLockTable(cfg, timeoutMs = LOCK_TIMEOUT_MS) {
       fn(value);
     };
     window[name] = (response) => {
-      if (response?.status === 'error') return finish(reject, new Error('Google no dejó leer la planilla.'));
+      if (response?.status === 'error') return finish(reject, new Error(lockSheetError(response)));
       finish(resolve, response?.table ?? { rows: [] });
     };
     script.onerror = () => finish(reject, new Error('Sin conexión con Google.'));
