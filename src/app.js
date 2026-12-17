@@ -23,6 +23,7 @@ import {
   EXTRAS_DONE,
 } from './kiosk.js';
 import { attachInputs } from './input.js';
+import { pickSharedFolder } from './folder-access.js';
 import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
 import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
@@ -913,24 +914,25 @@ async function connectSavedFolder() {
 }
 
 async function pickSalesFolder() {
-  try {
-    salesDir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return;
-  }
-  try {
-    await salesDir.getFileHandle('kiosco.html');
-  } catch {
-    setupMessage = `En "${salesDir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
-    salesDir = null;
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    setupMessage = picked.message;
     return renderSetup();
   }
   try {
+    await picked.dir.getFileHandle('kiosco.html');
+  } catch {
+    setupMessage = `En "${picked.dir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
+    return renderSetup();
+  }
+  salesDir = picked.dir;
+  try {
     await kioskDb('readwrite', (s) => s.put(salesDir, 'dir'));
   } catch {}
-  dirStatus = 'ok';
+  // Si Chrome todavía no dio permiso para editar, se pide con PERMITIR.
+  dirStatus = picked.granted ? 'ok' : 'prompt';
   setupMessage = '';
-  await writeSales();
+  if (dirStatus === 'ok') await writeSales();
   renderSetup();
 }
 

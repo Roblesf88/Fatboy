@@ -8,8 +8,12 @@ set "PANTALLA=%~dp0pantalla.html"
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+if not exist "%CHROME%" for /f "tokens=2,*" %%a in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" /ve 2^>nul ^| find "REG_SZ"') do set "CHROME=%%b"
+if not exist "%CHROME%" for /f "tokens=2,*" %%a in ('reg query "HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" /ve 2^>nul ^| find "REG_SZ"') do set "CHROME=%%b"
 if exist "%CHROME%" (
   start "" "%CHROME%" --kiosk %POSICION% --autoplay-policy=no-user-gesture-required --noerrdialogs --disable-pinch --overscroll-history-navigation=0 --user-data-dir="%LocalAppData%\FatboyPantalla" "%PANTALLA%"
 ) else (
-  start "" "%PANTALLA%"
+  echo No se encontro Google Chrome en esta PC.
+  echo Instalalo desde google.com/chrome y volve a abrir este archivo.
+  pause
 )

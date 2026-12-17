@@ -10,6 +10,7 @@
 import { ORDERS_FILE_RE, parseOrdersFile, monthKey } from './sales.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, emptyPickup, parsePickupFile, pickupBoard } from './pickup.js';
 import { logoSvg } from './burger-art.js';
+import { pickSharedFolder } from './folder-access.js';
 
 const POLL_MS = 2000;
 const IMAGES_DIR = 'pantalla-imagenes';
@@ -74,19 +75,20 @@ async function connectSavedFolder() {
 }
 
 async function pickFolder() {
-  let dir;
-  try {
-    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return; // canceló
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    ui.message = picked.message;
+    return render();
   }
+  const dir = picked.dir;
   const has = async (name) => dir.getFileHandle(name).then(() => true, () => false);
   if (!(await has('kiosco.html')) && !(await has('kiosco2.html'))) {
     ui.message = `En "${dir.name}" no está kiosco.html. Elegí la carpeta del kiosco (la misma del dashboard).`;
     return render();
   }
   ui.dir = dir;
-  ui.dirStatus = 'ok';
+  // Si Chrome todavía no dio permiso para editar, se pide con PERMITIR.
+  ui.dirStatus = picked.granted ? 'ok' : 'prompt';
   ui.message = '';
   try {
     await db('readwrite', (s) => s.put(dir, 'dir'));

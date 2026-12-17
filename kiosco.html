@@ -2686,6 +2686,43 @@ function logoSvg(size = 320) {
   return `<img class="logo" src="${LOGO_SRC}" width="${size}" height="${size}" alt="FATBOY Burgers, Top Quality, American Style">`;
 }
 
+// ---- src/folder-access.js ----
+// Selector de la carpeta compartida (kioscos, dashboard y pantalla).
+//
+// Normalmente se abre pidiendo permiso para editar en el mismo paso
+// (mode: 'readwrite'). En algunas PCs, sobre todo con la carpeta en otra
+// computadora de la red, Chrome falla en ese paso sin mostrar nada. Por eso,
+// si falla, la próxima vez se abre en modo simple y el permiso para editar
+// se pide aparte con el botón PERMITIR.
+
+const PICKER_ID = 'fatboy-kiosco';
+let plainPicker = false;
+
+// Devuelve { dir, granted } si se eligió una carpeta, o { message } si no.
+async function pickSharedFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker(plainPicker ? { id: PICKER_ID } : { id: PICKER_ID, mode: 'readwrite' });
+  } catch (err) {
+    plainPicker = true;
+    return { message: pickErrorText(err) };
+  }
+  let granted = false;
+  try {
+    granted = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+  } catch {}
+  return { dir, granted };
+}
+
+function pickErrorText(err) {
+  const cancelled = err?.name === 'AbortError' && /user aborted/i.test(err?.message ?? '');
+  if (cancelled) {
+    return 'No se eligió ninguna carpeta. Si la elegiste y no pasó nada, tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.';
+  }
+  const detail = [err?.name, err?.message].filter(Boolean).join(': ') || String(err);
+  return `Chrome no pudo abrir la carpeta (${detail}). Tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.`;
+}
+
 // ---- src/secret.js ----
 // Código secreto del kiosco: abre el juego escondido "FATBOY KID".
 //
@@ -3787,6 +3824,7 @@ function createGame({ canvas, win = globalThis, onExit = () => {}, silent = fals
 
 
 
+
 const root = document.getElementById('app');
 
 // Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B.
@@ -4657,24 +4695,25 @@ async function connectSavedFolder() {
 }
 
 async function pickSalesFolder() {
-  try {
-    salesDir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return;
-  }
-  try {
-    await salesDir.getFileHandle('kiosco.html');
-  } catch {
-    setupMessage = `En "${salesDir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
-    salesDir = null;
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    setupMessage = picked.message;
     return renderSetup();
   }
   try {
+    await picked.dir.getFileHandle('kiosco.html');
+  } catch {
+    setupMessage = `En "${picked.dir.name}" no está kiosco.html. Elegí la carpeta del kiosco.`;
+    return renderSetup();
+  }
+  salesDir = picked.dir;
+  try {
     await kioskDb('readwrite', (s) => s.put(salesDir, 'dir'));
   } catch {}
-  dirStatus = 'ok';
+  // Si Chrome todavía no dio permiso para editar, se pide con PERMITIR.
+  dirStatus = picked.granted ? 'ok' : 'prompt';
   setupMessage = '';
-  await writeSales();
+  if (dirStatus === 'ok') await writeSales();
   renderSetup();
 }
 

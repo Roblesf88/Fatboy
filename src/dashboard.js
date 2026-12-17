@@ -15,6 +15,7 @@ import { DEFAULT_MUSIC, cleanMusic } from './music.js';
 import { ORDERS_FILE_RE, parseOrdersFile, summarize, dayKey, monthKey } from './sales.js';
 import { burgerPrice, formatPrice } from './kiosk.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
+import { pickSharedFolder } from './folder-access.js';
 import {
   LOCK_CHECK_MS,
   parseSheetLink,
@@ -212,15 +213,21 @@ async function saveDirHandle(dir) {
 }
 
 async function pickFolder() {
-  let dir;
-  try {
-    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return; // canceló
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    ui.folderWarning = picked.message;
+    return render();
   }
+  const dir = picked.dir;
   ui.dir = dir;
   ui.dirName = dir.name;
   await saveDirHandle(dir);
+  if (!picked.granted) {
+    // Chrome todavía no dio permiso para editar: se pide con PERMITIR ACCESO.
+    ui.needsPermission = true;
+    ui.folderWarning = '';
+    return render();
+  }
   await openFolder();
 }
 

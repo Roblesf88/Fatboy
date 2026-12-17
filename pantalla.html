@@ -1065,6 +1065,43 @@ function logoSvg(size = 320) {
   return `<img class="logo" src="${LOGO_SRC}" width="${size}" height="${size}" alt="FATBOY Burgers, Top Quality, American Style">`;
 }
 
+// ---- src/folder-access.js ----
+// Selector de la carpeta compartida (kioscos, dashboard y pantalla).
+//
+// Normalmente se abre pidiendo permiso para editar en el mismo paso
+// (mode: 'readwrite'). En algunas PCs, sobre todo con la carpeta en otra
+// computadora de la red, Chrome falla en ese paso sin mostrar nada. Por eso,
+// si falla, la próxima vez se abre en modo simple y el permiso para editar
+// se pide aparte con el botón PERMITIR.
+
+const PICKER_ID = 'fatboy-kiosco';
+let plainPicker = false;
+
+// Devuelve { dir, granted } si se eligió una carpeta, o { message } si no.
+async function pickSharedFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker(plainPicker ? { id: PICKER_ID } : { id: PICKER_ID, mode: 'readwrite' });
+  } catch (err) {
+    plainPicker = true;
+    return { message: pickErrorText(err) };
+  }
+  let granted = false;
+  try {
+    granted = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+  } catch {}
+  return { dir, granted };
+}
+
+function pickErrorText(err) {
+  const cancelled = err?.name === 'AbortError' && /user aborted/i.test(err?.message ?? '');
+  if (cancelled) {
+    return 'No se eligió ninguna carpeta. Si la elegiste y no pasó nada, tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.';
+  }
+  const detail = [err?.name, err?.message].filter(Boolean).join(': ') || String(err);
+  return `Chrome no pudo abrir la carpeta (${detail}). Tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.`;
+}
+
 // ---- src/pantalla.js ----
 // Pantalla de clientes FATBOY (pantalla.html, se abre con abrir-pantalla.bat).
 //
@@ -1074,6 +1111,7 @@ function logoSvg(size = 320) {
 // (retiros.json), en la carpeta del kiosco. Las imágenes se cargan con el
 // mouse (aparece un botón al moverlo) y quedan en la carpeta
 // `pantalla-imagenes`, así no se pierden si se borra el navegador.
+
 
 
 
@@ -1141,19 +1179,20 @@ async function connectSavedFolder() {
 }
 
 async function pickFolder() {
-  let dir;
-  try {
-    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return; // canceló
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    ui.message = picked.message;
+    return render();
   }
+  const dir = picked.dir;
   const has = async (name) => dir.getFileHandle(name).then(() => true, () => false);
   if (!(await has('kiosco.html')) && !(await has('kiosco2.html'))) {
     ui.message = `En "${dir.name}" no está kiosco.html. Elegí la carpeta del kiosco (la misma del dashboard).`;
     return render();
   }
   ui.dir = dir;
-  ui.dirStatus = 'ok';
+  // Si Chrome todavía no dio permiso para editar, se pide con PERMITIR.
+  ui.dirStatus = picked.granted ? 'ok' : 'prompt';
   ui.message = '';
   try {
     await db('readwrite', (s) => s.put(dir, 'dir'));

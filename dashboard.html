@@ -2195,6 +2195,43 @@ function logoSvg(size = 320) {
   return `<img class="logo" src="${LOGO_SRC}" width="${size}" height="${size}" alt="FATBOY Burgers, Top Quality, American Style">`;
 }
 
+// ---- src/folder-access.js ----
+// Selector de la carpeta compartida (kioscos, dashboard y pantalla).
+//
+// Normalmente se abre pidiendo permiso para editar en el mismo paso
+// (mode: 'readwrite'). En algunas PCs, sobre todo con la carpeta en otra
+// computadora de la red, Chrome falla en ese paso sin mostrar nada. Por eso,
+// si falla, la próxima vez se abre en modo simple y el permiso para editar
+// se pide aparte con el botón PERMITIR.
+
+const PICKER_ID = 'fatboy-kiosco';
+let plainPicker = false;
+
+// Devuelve { dir, granted } si se eligió una carpeta, o { message } si no.
+async function pickSharedFolder() {
+  let dir;
+  try {
+    dir = await window.showDirectoryPicker(plainPicker ? { id: PICKER_ID } : { id: PICKER_ID, mode: 'readwrite' });
+  } catch (err) {
+    plainPicker = true;
+    return { message: pickErrorText(err) };
+  }
+  let granted = false;
+  try {
+    granted = (await dir.queryPermission({ mode: 'readwrite' })) === 'granted';
+  } catch {}
+  return { dir, granted };
+}
+
+function pickErrorText(err) {
+  const cancelled = err?.name === 'AbortError' && /user aborted/i.test(err?.message ?? '');
+  if (cancelled) {
+    return 'No se eligió ninguna carpeta. Si la elegiste y no pasó nada, tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.';
+  }
+  const detail = [err?.name, err?.message].filter(Boolean).join(': ') || String(err);
+  return `Chrome no pudo abrir la carpeta (${detail}). Tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.`;
+}
+
 // ---- src/dashboard.js ----
 // Dashboard de administración del kiosco FATBOY.
 //
@@ -2205,6 +2242,7 @@ function logoSvg(size = 320) {
 //
 // Para escribir en esa carpeta usa la "File System Access API" de Chrome: la
 // primera vez hay que elegir la carpeta y darle permiso de edición.
+
 
 
 
@@ -2386,15 +2424,21 @@ async function saveDirHandle(dir) {
 }
 
 async function pickFolder() {
-  let dir;
-  try {
-    dir = await window.showDirectoryPicker({ id: 'fatboy-kiosco', mode: 'readwrite' });
-  } catch {
-    return; // canceló
+  const picked = await pickSharedFolder();
+  if (!picked.dir) {
+    ui.folderWarning = picked.message;
+    return render();
   }
+  const dir = picked.dir;
   ui.dir = dir;
   ui.dirName = dir.name;
   await saveDirHandle(dir);
+  if (!picked.granted) {
+    // Chrome todavía no dio permiso para editar: se pide con PERMITIR ACCESO.
+    ui.needsPermission = true;
+    ui.folderWarning = '';
+    return render();
+  }
   await openFolder();
 }
 
