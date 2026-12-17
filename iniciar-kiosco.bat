@@ -7,6 +7,9 @@ REM Si la carpeta es de otra PC con servidor-fatboy.bat abierto, se usa ese serv
 set "SERVIDOR="
 if exist "%~dp0servidor.txt" set /p SERVIDOR=<"%~dp0servidor.txt"
 if defined SERVIDOR if /i not "%SERVIDOR%"=="%COMPUTERNAME%" set "KIOSCO=http://%SERVIDOR%:8080/kiosco.html"
+echo Abriendo: %KIOSCO%
+if not defined SERVIDOR echo (No hay servidor.txt en esta carpeta: se abre como archivo, sin servidor.)
+timeout /t 3 >nul
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"

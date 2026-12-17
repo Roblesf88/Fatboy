@@ -4860,6 +4860,7 @@ function renderSetup() {
       <h2>CONFIGURACIÓN · KIOSCO ${esc(KIOSK_LETTER)}</h2>
       <p>${status}</p>
       ${setupMessage ? `<p class="setup-error">${esc(setupMessage)}</p>` : ''}
+      ${dirStatus === 'ok' ? '' : `<p class="setup-hint">${esc(openedFrom())}</p>`}
       <div class="setup-actions">
         ${dirStatus === 'prompt' ? '<button data-setup="grant" class="primary">PERMITIR</button>' : ''}
         <button data-setup="pick" class="${dirStatus === 'none' || dirStatus === 'error' ? 'primary' : ''}">ELEGIR CARPETA</button>
@@ -4867,6 +4868,14 @@ function renderSetup() {
       </div>
       <p class="setup-hint">Se usa con el mouse. Para volver a abrir esto: Ctrl+Shift+F.</p>
     </div>`;
+}
+
+// Cómo se abrió esta página, para saber por qué no se conecta.
+function openedFrom() {
+  if (location.protocol === 'file:') {
+    return `Abierto como archivo (${decodeURI(location.pathname)}). Si la carpeta está en otra PC, abrí servidor-fatboy.bat en esa PC y después iniciar-kiosco.bat desde la carpeta compartida.`;
+  }
+  return `Abierto desde ${location.host}, pero el servidor no responde. Fijate que servidor-fatboy.bat esté abierto en esa PC.`;
 }
 
 function toggleSetup(open) {

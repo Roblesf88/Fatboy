@@ -83,6 +83,10 @@ function Handle($ctx) {
   if ($path -eq '/__fatboy/ping') {
     return SendText $ctx 200 ('{"fatboy":true,"name":"' + (Split-Path $Root -Leaf) + '"}') 'application/json; charset=utf-8'
   }
+  if ($path -eq '/estado') {
+    $kiosk = if (Test-Path -LiteralPath (Join-Path $Root 'kiosco.html')) { 'SI' } else { 'NO (esta no es la carpeta del kiosco)' }
+    return SendText $ctx 200 ("SERVIDOR FATBOY ANDANDO`r`nPC: $($env:COMPUTERNAME)`r`nCarpeta: $Root`r`nkiosco.html en la carpeta: $kiosk")
+  }
   if ($path -eq '/__fatboy/list') {
     $dir = Resolve-Local ($req.QueryString['dir'])
     if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return SendText $ctx 404 'No encontrado' }
@@ -132,6 +136,7 @@ Write-Host '  SERVIDOR FATBOY ANDANDO' -ForegroundColor Yellow
 Write-Host "  Carpeta: $Root"
 Write-Host "  En los kioscos abri iniciar-kiosco.bat desde la carpeta compartida."
 Write-Host "  O en Chrome: http://$($env:COMPUTERNAME):$Port/kiosco.html"
+Write-Host "  Para probar desde otra PC: http://$($env:COMPUTERNAME):$Port/estado"
 Write-Host '  Deja esta ventana abierta (se puede minimizar).'
 Write-Host ''
 
