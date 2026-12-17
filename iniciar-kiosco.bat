@@ -3,6 +3,10 @@ REM Abre el kiosco FATBOY A a pantalla completa en Chrome.
 REM Los tickets se imprimen directo en la impresora predeterminada de Windows.
 REM Para salir: Alt+F4.
 set "KIOSCO=%~dp0kiosco.html"
+REM Si la carpeta es de otra PC con servidor-fatboy.bat abierto, se usa ese servidor.
+set "SERVIDOR="
+if exist "%~dp0servidor.txt" set /p SERVIDOR=<"%~dp0servidor.txt"
+if defined SERVIDOR if /i not "%SERVIDOR%"=="%COMPUTERNAME%" set "KIOSCO=http://%SERVIDOR%:8080/kiosco.html"
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"

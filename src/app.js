@@ -24,6 +24,7 @@ import {
 } from './kiosk.js';
 import { attachInputs } from './input.js';
 import { pickSharedFolder } from './folder-access.js';
+import { serverFolder } from './http-folder.js';
 import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
 import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
@@ -903,6 +904,15 @@ function kioskDb(mode, fn) {
 }
 
 async function connectSavedFolder() {
+  // Abierto desde el servidor de la notebook: la carpeta es la del servidor.
+  const served = await serverFolder();
+  if (served) {
+    salesDir = served;
+    dirStatus = 'ok';
+    writeSales();
+    if (state.screen === 'attract') render();
+    return;
+  }
   if (typeof window.showDirectoryPicker !== 'function') return;
   try {
     salesDir = (await kioskDb('readonly', (s) => s.get('dir'))) ?? null;

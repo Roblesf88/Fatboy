@@ -1102,6 +1102,104 @@ function pickErrorText(err) {
   return `Chrome no pudo abrir la carpeta (${detail}). Tocá ELEGIR CARPETA de nuevo: esta vez se abre de otra forma y después Chrome pide permiso para editar.`;
 }
 
+// ---- src/http-folder.js ----
+// Carpeta compartida a través del servidor de la notebook (servidor-fatboy.bat).
+//
+// Cuando el kiosco o la pantalla se abren desde http://NOTEBOOK:8080/ no hace
+// falta elegir carpeta: lo que se lee y escribe va al servidor, que lo guarda
+// en la carpeta del kiosco de la notebook. Imita lo poco que se usa de la
+// carpeta de Chrome (getFileHandle, values, createWritable…), así el resto
+// del código no cambia.
+
+const API = '/__fatboy/';
+
+function notFound(name) {
+  return new DOMException(`No existe ${name}`, 'NotFoundError');
+}
+
+function fileUrl(path) {
+  return '/' + path.split('/').map(encodeURIComponent).join('/');
+}
+
+async function check(res, name) {
+  if (res.status === 404) throw notFound(name);
+  if (!res.ok) throw new DOMException(`El servidor respondió ${res.status}`, 'NotAllowedError');
+  return res;
+}
+
+function httpFile(path, name) {
+  return {
+    kind: 'file',
+    name,
+    async getFile() {
+      const res = await check(await fetch(fileUrl(path), { cache: 'no-store' }), name);
+      return new File([await res.blob()], name);
+    },
+    async createWritable() {
+      const parts = [];
+      return {
+        async write(data) {
+          parts.push(data);
+        },
+        async close() {
+          await check(await fetch(fileUrl(path), { method: 'PUT', body: new Blob(parts) }), name);
+        },
+      };
+    },
+  };
+}
+
+async function list(path) {
+  const res = await check(await fetch(`${API}list?dir=${encodeURIComponent(path)}`, { cache: 'no-store' }), path || '.');
+  return res.json();
+}
+
+function httpDir(path, name) {
+  const child = (n) => (path ? `${path}/${n}` : n);
+  return {
+    kind: 'directory',
+    name,
+    async queryPermission() {
+      return 'granted';
+    },
+    async requestPermission() {
+      return 'granted';
+    },
+    async getFileHandle(n, { create = false } = {}) {
+      if (!create) {
+        const res = await fetch(fileUrl(child(n)), { method: 'HEAD', cache: 'no-store' });
+        await check(res, n);
+      }
+      return httpFile(child(n), n);
+    },
+    async getDirectoryHandle(n, { create = false } = {}) {
+      if (create) await check(await fetch(`${API}mkdir?dir=${encodeURIComponent(child(n))}`, { method: 'POST' }), n);
+      else await list(child(n));
+      return httpDir(child(n), n);
+    },
+    async removeEntry(n) {
+      await check(await fetch(fileUrl(child(n)), { method: 'DELETE' }), n);
+    },
+    async *values() {
+      for (const e of await list(path)) {
+        yield e.kind === 'directory' ? httpDir(child(e.name), e.name) : httpFile(child(e.name), e.name);
+      }
+    },
+  };
+}
+
+// Devuelve la carpeta del servidor si la página vino de servidor-fatboy.bat; si no, null.
+async function serverFolder() {
+  if (!/^https?:$/.test(location.protocol)) return null;
+  try {
+    const res = await fetch(`${API}ping`, { cache: 'no-store' });
+    const info = res.ok ? await res.json() : null;
+    return info?.fatboy ? httpDir('', info.name || 'servidor') : null;
+  } catch {
+    return null;
+  }
+}
+
 // ---- src/pantalla.js ----
 // Pantalla de clientes FATBOY (pantalla.html, se abre con abrir-pantalla.bat).
 //
@@ -1111,6 +1209,7 @@ function pickErrorText(err) {
 // (retiros.json), en la carpeta del kiosco. Las imágenes se cargan con el
 // mouse (aparece un botón al moverlo) y quedan en la carpeta
 // `pantalla-imagenes`, así no se pierden si se borra el navegador.
+
 
 
 
@@ -1126,7 +1225,7 @@ const TOOLS_HIDE_MS = 4000;
 const CALLOUT_MS = 6000;
 const MAX_WAITING = 18;
 const MAX_READY = 8;
-const canUseFolder = typeof window.showDirectoryPicker === 'function';
+let canUseFolder = typeof window.showDirectoryPicker === 'function';
 
 const root = document.getElementById('app');
 const ui = {
@@ -1170,6 +1269,14 @@ function db(mode, fn) {
 }
 
 async function connectSavedFolder() {
+  // Abierta desde el servidor de la notebook: la carpeta es la del servidor.
+  const served = await serverFolder();
+  if (served) {
+    canUseFolder = true;
+    ui.dir = served;
+    ui.dirStatus = 'ok';
+    return afterConnect();
+  }
   if (!canUseFolder) return render();
   try {
     ui.dir = (await db('readonly', (s) => s.get('dir'))) ?? null;

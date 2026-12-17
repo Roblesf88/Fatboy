@@ -5,6 +5,10 @@ REM Si la pantalla es un segundo monitor o un televisor a la DERECHA del monitor
 REM principal, cambiar la linea de POSICION por:  set "POSICION=--window-position=1920,0"
 set "POSICION="
 set "PANTALLA=%~dp0pantalla.html"
+REM Si la carpeta es de otra PC con servidor-fatboy.bat abierto, se usa ese servidor.
+set "SERVIDOR="
+if exist "%~dp0servidor.txt" set /p SERVIDOR=<"%~dp0servidor.txt"
+if defined SERVIDOR if /i not "%SERVIDOR%"=="%COMPUTERNAME%" set "PANTALLA=http://%SERVIDOR%:8080/pantalla.html"
 set "CHROME=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
 if not exist "%CHROME%" set "CHROME=%LocalAppData%\Google\Chrome\Application\chrome.exe"

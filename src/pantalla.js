@@ -11,6 +11,7 @@ import { ORDERS_FILE_RE, parseOrdersFile, monthKey } from './sales.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, emptyPickup, parsePickupFile, pickupBoard } from './pickup.js';
 import { logoSvg } from './burger-art.js';
 import { pickSharedFolder } from './folder-access.js';
+import { serverFolder } from './http-folder.js';
 
 const POLL_MS = 2000;
 const IMAGES_DIR = 'pantalla-imagenes';
@@ -22,7 +23,7 @@ const TOOLS_HIDE_MS = 4000;
 const CALLOUT_MS = 6000;
 const MAX_WAITING = 18;
 const MAX_READY = 8;
-const canUseFolder = typeof window.showDirectoryPicker === 'function';
+let canUseFolder = typeof window.showDirectoryPicker === 'function';
 
 const root = document.getElementById('app');
 const ui = {
@@ -66,6 +67,14 @@ function db(mode, fn) {
 }
 
 async function connectSavedFolder() {
+  // Abierta desde el servidor de la notebook: la carpeta es la del servidor.
+  const served = await serverFolder();
+  if (served) {
+    canUseFolder = true;
+    ui.dir = served;
+    ui.dirStatus = 'ok';
+    return afterConnect();
+  }
   if (!canUseFolder) return render();
   try {
     ui.dir = (await db('readonly', (s) => s.get('dir'))) ?? null;
