@@ -46,8 +46,25 @@ try {
   $listener = Start-Listener
 }
 
+# IP de esta PC en la red del local. Chrome no siempre encuentra la PC por su
+# nombre (usa su propio DNS), por eso los kioscos se conectan por IP.
+function Get-LanIp {
+  try {
+    $ip = Get-NetIPConfiguration -ErrorAction Stop |
+      Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
+      ForEach-Object { $_.IPv4Address.IPAddress } | Select-Object -First 1
+    if ($ip) { return $ip }
+  } catch {}
+  $ip = [Net.Dns]::GetHostAddresses([Net.Dns]::GetHostName()) |
+    Where-Object { $_.AddressFamily -eq 'InterNetwork' -and -not $_.ToString().StartsWith('127.') -and -not $_.ToString().StartsWith('169.254.') } |
+    Select-Object -First 1
+  if ($ip) { return $ip.ToString() }
+  return $env:COMPUTERNAME
+}
+$Ip = Get-LanIp
+
 # Los .bat de los kioscos leen este archivo para saber a que PC conectarse.
-Set-Content -Path (Join-Path $Root 'servidor.txt') -Value $env:COMPUTERNAME -Encoding ASCII
+Set-Content -Path (Join-Path $Root 'servidor.txt') -Value $Ip -Encoding ASCII
 
 # Ruta pedida -> ruta dentro de la carpeta, o $null si se sale de ella.
 $Sep = [IO.Path]::DirectorySeparatorChar
@@ -85,7 +102,7 @@ function Handle($ctx) {
   }
   if ($path -eq '/estado') {
     $kiosk = if (Test-Path -LiteralPath (Join-Path $Root 'kiosco.html')) { 'SI' } else { 'NO (esta no es la carpeta del kiosco)' }
-    return SendText $ctx 200 ("SERVIDOR FATBOY ANDANDO`r`nPC: $($env:COMPUTERNAME)`r`nCarpeta: $Root`r`nkiosco.html en la carpeta: $kiosk")
+    return SendText $ctx 200 ("SERVIDOR FATBOY ANDANDO`r`nPC: $($env:COMPUTERNAME) ($Ip)`r`nCarpeta: $Root`r`nkiosco.html en la carpeta: $kiosk")
   }
   if ($path -eq '/__fatboy/list') {
     $dir = Resolve-Local ($req.QueryString['dir'])
@@ -135,8 +152,8 @@ Write-Host ''
 Write-Host '  SERVIDOR FATBOY ANDANDO' -ForegroundColor Yellow
 Write-Host "  Carpeta: $Root"
 Write-Host "  En los kioscos abri iniciar-kiosco.bat desde la carpeta compartida."
-Write-Host "  O en Chrome: http://$($env:COMPUTERNAME):$Port/kiosco.html"
-Write-Host "  Para probar desde otra PC: http://$($env:COMPUTERNAME):$Port/estado"
+Write-Host "  O en Chrome: http://$($Ip):$Port/kiosco.html"
+Write-Host "  Para probar desde otra PC: http://$($Ip):$Port/estado" -ForegroundColor Yellow
 Write-Host '  Deja esta ventana abierta (se puede minimizar).'
 Write-Host ''
 
