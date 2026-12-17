@@ -665,6 +665,17 @@ function closeGame() {
 // Para probar el juego sin código: kiosco.html?juego=1
 if (new URLSearchParams(location.search).get('juego') === '1') setTimeout(openGame, 0);
 
+// Solo cambia el número del contador: redibujar toda la pantalla cada segundo
+// hacía que el cuadro de opciones repitiera su animación de entrada y titilara.
+function updateTimer(secs) {
+  const timers = root.querySelectorAll('.timer');
+  if (!timers.length) return render();
+  for (const el of timers) {
+    el.textContent = String(secs).padStart(2, '0');
+    el.classList.toggle('warn', secs <= 10);
+  }
+}
+
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;
 setInterval(() => {
@@ -672,7 +683,7 @@ setInterval(() => {
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
   if (next !== state) withSound(null, () => update(next));
-  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
+  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) updateTimer(second);
   lastSecond = second;
 }, 250);
 
