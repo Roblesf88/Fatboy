@@ -81,3 +81,12 @@ test('los botones del 2P se pueden cambiar y se guardan en la PC', async () => {
   saveP2Buttons(null, storage);
   assert.deepEqual(loadP2Buttons(storage), DEFAULT_P2_BUTTONS);
 });
+
+test('anda con un Gamepad de verdad (datos en getters, no se copian con {...pad})', async () => {
+  const { padPlayerSnapshot } = await import('../src/input.js');
+  class FakeGamepad {
+    get buttons() { return Array.from({ length: 12 }, (_, i) => ({ pressed: i === 0 || i === 8 })); }
+    get axes() { return [-1, 0]; }
+  }
+  assert.deepEqual([...padPlayerSnapshot(new FakeGamepad())].sort(), ['1:confirm', '1:left', '2:up']);
+});

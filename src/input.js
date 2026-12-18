@@ -136,9 +136,11 @@ export function padSnapshot(pad) {
 export function padPlayerSnapshot(pad, player = 1, p2Buttons = DEFAULT_P2_BUTTONS) {
   if (player === 2) return new Set([...padSnapshot(pad)].map((input) => `2:${input}`));
   const p2 = new Set();
+  // Ojo: un Gamepad real de Chrome no se puede copiar con {...pad} (sus
+  // datos son getters), así que se arma un objeto nuevo con lo que se usa.
   const own = {
-    ...pad,
-    buttons: pad.buttons.map((b, i) => {
+    axes: [...pad.axes],
+    buttons: [...pad.buttons].map((b, i) => {
       if (p2Buttons[i] === undefined) return b;
       if (b && b.pressed) p2.add(`2:${p2Buttons[i]}`);
       return { pressed: false };

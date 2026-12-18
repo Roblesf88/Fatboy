@@ -983,9 +983,15 @@ function openJoystick() {
   joy = { step: 0, map: {}, warn: '', pressed: held, lastInput: Date.now(), done: false, frame: null };
   const loop = () => {
     if (!joy) return;
-    joyPoll();
-    renderJoystick();
-    joy.frame = requestAnimationFrame(loop);
+    try {
+      joyPoll();
+      if (joy) renderJoystick();
+    } catch (err) {
+      // Si algo falla, se cierra la prueba para no dejar trabado el kiosco.
+      console.error(err);
+      return closeJoystick();
+    }
+    if (joy) joy.frame = requestAnimationFrame(loop);
   };
   joy.frame = requestAnimationFrame(loop);
 }
