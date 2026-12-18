@@ -978,7 +978,9 @@ function firstPad() {
 
 function openJoystick() {
   if (joy) return;
-  joy = { step: 0, map: {}, warn: '', pressed: new Set(), lastInput: Date.now(), done: false, frame: null };
+  const held = new Set();
+  firstPad()?.buttons.forEach((b, i) => b?.pressed && held.add(i));
+  joy = { step: 0, map: {}, warn: '', pressed: held, lastInput: Date.now(), done: false, frame: null };
   const loop = () => {
     if (!joy) return;
     joyPoll();
@@ -1072,7 +1074,7 @@ function renderJoystick() {
         <div><b>1P</b>${lights(1)}</div>
         <div><b>2P</b>${lights(2)}</div>
       </div>
-      <p class="setup-hint">Teclado: <b>Esc</b> salir · <b>C</b> configurar de nuevo · <b>R</b> volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver). Se cierra solo al minuto sin tocar nada.</p>
+      <p class="setup-hint">Para salir: botones <b>1 y 2 juntos 4 segundos</b> o <b>Esc</b> · Teclado: <b>C</b> configurar de nuevo · <b>R</b> volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver). Se cierra solo al minuto sin tocar nada.</p>
     </div>`;
 }
 
@@ -1089,6 +1091,27 @@ function joystickKey(e) {
 }
 
 if (new URLSearchParams(location.search).get('joystick') === '1') openJoystick();
+
+// Sin teclado: mantener los botones 1 y 2 juntos 4 segundos abre la prueba
+// (y la cierra si ya está abierta).
+const JOY_HOLD_MS = 4000;
+let joyHoldSince = null;
+setInterval(() => {
+  const pad = firstPad();
+  const both = Boolean(pad?.buttons[0]?.pressed && pad?.buttons[1]?.pressed);
+  if (!both) {
+    joyHoldSince = null;
+    return;
+  }
+  joyHoldSince ??= Date.now();
+  if (Date.now() - joyHoldSince < JOY_HOLD_MS) return;
+  joyHoldSince = Infinity; // hasta que se suelten
+  if (joy) closeJoystick();
+  else if (!kioskLocked) {
+    if (game || secret) return;
+    openJoystick();
+  }
+}, 100);
 
 // ---------- configuración del kiosco (Ctrl+Shift+F) ----------
 
