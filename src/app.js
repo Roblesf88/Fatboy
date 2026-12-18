@@ -960,7 +960,7 @@ async function grantSalesFolder() {
   else render();
 }
 
-// ---------- prueba de joystick (Ctrl+Shift+J o kiosco.html?joystick=1) ----------
+// ---------- prueba de joystick (Ctrl+Shift+K o kiosco.html?joystick=1) ----------
 //
 // Muestra en vivo qué botón de la placa se aprieta (con el número de Windows)
 // y pide, uno por uno, los botones del 2P: arriba, abajo, izquierda,
@@ -1150,7 +1150,7 @@ window.addEventListener(
       e.preventDefault();
       e.stopImmediatePropagation();
       toggleSetup(!setupOpen);
-    } else if (e.ctrlKey && e.shiftKey && (e.key === 'J' || e.key === 'j')) {
+    } else if (e.ctrlKey && e.shiftKey && (e.key === 'K' || e.key === 'k')) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (joy) closeJoystick();

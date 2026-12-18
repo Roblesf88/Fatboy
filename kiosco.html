@@ -2522,7 +2522,7 @@ function summarize(orders, fromDay, toDay) {
 // Con una sola placa USB, el 2P usa botones de la misma placa: de fábrica
 // los botones 9, 10, 11 y 12 (numeración de Windows) son arriba, abajo,
 // izquierda y derecha, y los botones 3 y 4 son avanzar y volver. Se cambian
-// desde la prueba de joystick del kiosco (Ctrl+Shift+J). Con dos placas USB,
+// desde la prueba de joystick del kiosco (Ctrl+Shift+K). Con dos placas USB,
 // la segunda conectada es entera del jugador 2.
 
 const KEY_MAP = {
@@ -4920,7 +4920,7 @@ async function grantSalesFolder() {
   else render();
 }
 
-// ---------- prueba de joystick (Ctrl+Shift+J o kiosco.html?joystick=1) ----------
+// ---------- prueba de joystick (Ctrl+Shift+K o kiosco.html?joystick=1) ----------
 //
 // Muestra en vivo qué botón de la placa se aprieta (con el número de Windows)
 // y pide, uno por uno, los botones del 2P: arriba, abajo, izquierda,
@@ -5110,7 +5110,7 @@ window.addEventListener(
       e.preventDefault();
       e.stopImmediatePropagation();
       toggleSetup(!setupOpen);
-    } else if (e.ctrlKey && e.shiftKey && (e.key === 'J' || e.key === 'j')) {
+    } else if (e.ctrlKey && e.shiftKey && (e.key === 'K' || e.key === 'k')) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (joy) closeJoystick();

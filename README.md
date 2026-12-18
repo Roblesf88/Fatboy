@@ -54,9 +54,9 @@ Para probarlo sin código: abrir `kiosco.html?juego=1`.
 
 Los números de botón son los del panel de Windows ("Configurar dispositivos de juego USB"). Con **una sola placa USB**, el 2P usa esos botones de la misma placa. Con **dos placas**, la segunda conectada es entera del 2P (su palanca y sus botones 1 y 2).
 
-### Prueba de joystick (Ctrl+Shift+J)
+### Prueba de joystick (Ctrl+Shift+K)
 
-En el kiosco, **Ctrl+Shift+J** (o abrir `kiosco.html?joystick=1`) muestra la placa en vivo: cada botón que se aprieta se prende con su número, y abajo se ve si el kiosco lo toma como 1P o 2P. Al abrirse pide, uno por uno, los botones del 2P: **arriba, abajo, izquierda, derecha, avanzar y volver**; se aprieta cada uno en la placa y queda guardado en esa PC (cada kiosco se configura en su PC). Teclas: **Esc** salir, **C** configurar de nuevo, **R** volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver).
+En el kiosco, **Ctrl+Shift+K** (o abrir `kiosco.html?joystick=1`) muestra la placa en vivo: cada botón que se aprieta se prende con su número, y abajo se ve si el kiosco lo toma como 1P o 2P. Al abrirse pide, uno por uno, los botones del 2P: **arriba, abajo, izquierda, derecha, avanzar y volver**; se aprieta cada uno en la placa y queda guardado en esa PC (cada kiosco se configura en su PC). Teclas: **Esc** salir, **C** configurar de nuevo, **R** volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver).
 
 ### Música de fondo
 

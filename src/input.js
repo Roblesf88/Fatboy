@@ -13,7 +13,7 @@
 // Con una sola placa USB, el 2P usa botones de la misma placa: de fábrica
 // los botones 9, 10, 11 y 12 (numeración de Windows) son arriba, abajo,
 // izquierda y derecha, y los botones 3 y 4 son avanzar y volver. Se cambian
-// desde la prueba de joystick del kiosco (Ctrl+Shift+J). Con dos placas USB,
+// desde la prueba de joystick del kiosco (Ctrl+Shift+K). Con dos placas USB,
 // la segunda conectada es entera del jugador 2.
 
 export const KEY_MAP = {
