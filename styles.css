@@ -622,3 +622,25 @@ html, body {
   text-shadow: 0.3rem 0.3rem 0 var(--pink), 0 0 1.5rem var(--yellow);
 }
 #remote-lock p { margin: 0; font-size: 1.8rem; letter-spacing: 0.15rem; color: var(--cyan); text-shadow: 0 0 0.8rem var(--cyan); }
+
+/* Prueba de joystick (Ctrl+Shift+J) */
+#joystick { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.88); }
+.joy-card { max-width: 60rem; }
+.joy-buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
+.joy-btn {
+  width: 3.2rem; height: 3.2rem; border-radius: 50%; display: grid; place-items: center;
+  border: 3px solid #555; background: #1c1c28; font-family: var(--font-display); font-size: 1.4rem; color: #a3a3b8;
+}
+.joy-btn.on { background: var(--yellow); border-color: var(--yellow); color: #111; transform: scale(1.12); }
+.joy-axes { display: flex; flex-wrap: wrap; gap: 1rem; color: #a3a3b8; font-size: 0.95rem; margin-bottom: 1rem; }
+.joy-axes .on { color: var(--yellow); font-weight: 700; }
+.joy-ask { font-size: 1.6rem; }
+.joy-ask b { color: var(--yellow); }
+.joy-ask.ok { color: #6be36b; font-weight: 700; }
+.joy-map { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; margin-bottom: 1rem; }
+.joy-map b { color: var(--yellow); font-weight: 400; font-family: var(--font-display); }
+.joy-players { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
+.joy-players > div { display: flex; align-items: center; gap: 0.6rem; }
+.joy-players b { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; width: 2.6rem; }
+.joy-light { min-width: 3rem; padding: 0.3rem 0.6rem; text-align: center; border: 2px solid #555; border-radius: 0.4rem; color: #a3a3b8; }
+.joy-light.on { background: var(--pink); border-color: var(--pink); color: #fff; }

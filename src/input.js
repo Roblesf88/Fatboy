@@ -9,8 +9,12 @@
 //   Botón 2       -> back     (teclado: Escape, X, 2, Backspace)
 //   Botones 3-6   -> libres por ahora (teclado: 3-6)
 //
-// Jugador 2 (modo 2P): W A S D para moverse, F avanzar, G volver. Con dos
-// encoders USB, el segundo joystick conectado es el del jugador 2.
+// Jugador 2 (modo 2P): W A S D para moverse, F avanzar, G volver.
+// Con una sola placa USB, el 2P usa botones de la misma placa: de fábrica
+// los botones 9, 10, 11 y 12 (numeración de Windows) son arriba, abajo,
+// izquierda y derecha, y los botones 3 y 4 son avanzar y volver. Se cambian
+// desde la prueba de joystick del kiosco (Ctrl+Shift+J). Con dos placas USB,
+// la segunda conectada es entera del jugador 2.
 
 export const KEY_MAP = {
   ArrowUp: 'up',
@@ -77,6 +81,35 @@ const PAD_BUTTONS = {
 
 const AXIS_THRESHOLD = 0.5;
 
+// Botones de la placa del 1P que maneja el jugador 2. Índice de la Gamepad
+// API (empieza en 0): el botón 9 de Windows es el índice 8.
+export const P2_INPUTS = ['up', 'down', 'left', 'right', 'confirm', 'back'];
+export const DEFAULT_P2_BUTTONS = { 8: 'up', 9: 'down', 10: 'left', 11: 'right', 2: 'confirm', 3: 'back' };
+export const P2_BUTTONS_KEY = 'fatboy.joystick.p2';
+
+/** Lee los botones del 2P guardados en esta PC (o los de fábrica). */
+export function loadP2Buttons(storage = globalThis.localStorage) {
+  try {
+    const saved = JSON.parse(storage.getItem(P2_BUTTONS_KEY));
+    if (saved && typeof saved === 'object') {
+      const map = {};
+      for (const [index, input] of Object.entries(saved)) {
+        if (/^\d+$/.test(index) && P2_INPUTS.includes(input)) map[index] = input;
+      }
+      if (Object.keys(map).length) return map;
+    }
+  } catch {}
+  return { ...DEFAULT_P2_BUTTONS };
+}
+
+/** Guarda los botones del 2P. Con null vuelve a los de fábrica. */
+export function saveP2Buttons(map, storage = globalThis.localStorage) {
+  try {
+    if (map) storage.setItem(P2_BUTTONS_KEY, JSON.stringify(map));
+    else storage.removeItem(P2_BUTTONS_KEY);
+  } catch {}
+}
+
 /**
  * Convierte una "foto" de un gamepad en el conjunto de entradas presionadas.
  * @param {{buttons: {pressed:boolean}[], axes: number[]}} pad
@@ -95,6 +128,31 @@ export function padSnapshot(pad) {
   return pressed;
 }
 
+/**
+ * Como padSnapshot, pero con el jugador: devuelve claves "1:up", "2:confirm"…
+ * En la placa del 1P, los botones de `p2Buttons` son del jugador 2. Una placa
+ * que ya es del 2P (segundo joystick conectado) es toda del jugador 2.
+ */
+export function padPlayerSnapshot(pad, player = 1, p2Buttons = DEFAULT_P2_BUTTONS) {
+  if (player === 2) return new Set([...padSnapshot(pad)].map((input) => `2:${input}`));
+  const p2 = new Set();
+  const own = {
+    ...pad,
+    buttons: pad.buttons.map((b, i) => {
+      if (p2Buttons[i] === undefined) return b;
+      if (b && b.pressed) p2.add(`2:${p2Buttons[i]}`);
+      return { pressed: false };
+    }),
+  };
+  return new Set([...[...padSnapshot(own)].map((input) => `1:${input}`), ...p2]);
+}
+
+/** "2:up" -> ['up', 2] */
+export function splitPlayerKey(key) {
+  const [player, input] = key.split(':');
+  return [input, Number(player)];
+}
+
 /** Entradas que se presionaron recién (flanco de subida). */
 export function newlyPressed(previous, current) {
   return [...current].filter((input) => !previous.has(input));
@@ -111,7 +169,7 @@ export function newlyReleased(previous, current) {
  * "mantener presionado" (código secreto, caminar en el juego).
  * Devuelve una función para desconectar.
  */
-export function attachInputs(onInput, win = globalThis, onRelease = () => {}) {
+export function attachInputs(onInput, win = globalThis, onRelease = () => {}, getP2Buttons = () => DEFAULT_P2_BUTTONS) {
   const onKey = (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const mapped = mapKeyPlayer(event.key);
@@ -131,14 +189,15 @@ export function attachInputs(onInput, win = globalThis, onRelease = () => {}) {
   const poll = () => {
     const pads = win.navigator.getGamepads ? [...win.navigator.getGamepads()] : [];
     const players = padPlayers(pads);
+    const p2Buttons = getP2Buttons();
     for (const pad of pads) {
       if (!pad) continue;
-      const current = padSnapshot(pad);
-      for (const input of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
-        onInput(input, players.get(pad.index));
+      const current = padPlayerSnapshot(pad, players.get(pad.index), p2Buttons);
+      for (const key of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
+        onInput(...splitPlayerKey(key));
       }
-      for (const input of newlyReleased(previous.get(pad.index) ?? new Set(), current)) {
-        onRelease(input, players.get(pad.index));
+      for (const key of newlyReleased(previous.get(pad.index) ?? new Set(), current)) {
+        onRelease(...splitPlayerKey(key));
       }
       previous.set(pad.index, current);
     }

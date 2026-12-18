@@ -46,11 +46,17 @@ Para probarlo sin código: abrir `kiosco.html?juego=1`.
 | Palanca | Flechas | Moverse |
 | Botón 1 | Enter, Z, 1, Espacio | Elegir |
 | Botón 2 | Escape, X, 2, Retroceso | Volver |
-| Botones 3 a 6 | 3 a 6 | Libres por ahora |
+| Botones 5 a 8 | 5 a 6 | Libres por ahora |
 | Palanca arriba (2 s, en el inicio) | Flecha arriba | Código secreto del juego |
-| Jugador 2: palanca | W A S D | Moverse (2P) |
-| Jugador 2: botón 1 | F | Elegir / sumarse como 2P |
-| Jugador 2: botón 2 | G | Volver / salir del 2P |
+| Jugador 2: botones 9, 10, 11, 12 | W A S D | Moverse (2P): arriba, abajo, izquierda, derecha |
+| Jugador 2: botón 3 | F | Elegir / sumarse como 2P |
+| Jugador 2: botón 4 | G | Volver / salir del 2P |
+
+Los números de botón son los del panel de Windows ("Configurar dispositivos de juego USB"). Con **una sola placa USB**, el 2P usa esos botones de la misma placa. Con **dos placas**, la segunda conectada es entera del 2P (su palanca y sus botones 1 y 2).
+
+### Prueba de joystick (Ctrl+Shift+J)
+
+En el kiosco, **Ctrl+Shift+J** (o abrir `kiosco.html?joystick=1`) muestra la placa en vivo: cada botón que se aprieta se prende con su número, y abajo se ve si el kiosco lo toma como 1P o 2P. Al abrirse pide, uno por uno, los botones del 2P: **arriba, abajo, izquierda, derecha, avanzar y volver**; se aprieta cada uno en la placa y queda guardado en esa PC (cada kiosco se configura en su PC). Teclas: **Esc** salir, **C** configurar de nuevo, **R** volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver).
 
 ### Música de fondo
 

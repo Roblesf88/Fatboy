@@ -631,6 +631,28 @@ html, body {
 }
 #remote-lock p { margin: 0; font-size: 1.8rem; letter-spacing: 0.15rem; color: var(--cyan); text-shadow: 0 0 0.8rem var(--cyan); }
 
+/* Prueba de joystick (Ctrl+Shift+J) */
+#joystick { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: rgba(0, 0, 0, 0.88); }
+.joy-card { max-width: 60rem; }
+.joy-buttons { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
+.joy-btn {
+  width: 3.2rem; height: 3.2rem; border-radius: 50%; display: grid; place-items: center;
+  border: 3px solid #555; background: #1c1c28; font-family: var(--font-display); font-size: 1.4rem; color: #a3a3b8;
+}
+.joy-btn.on { background: var(--yellow); border-color: var(--yellow); color: #111; transform: scale(1.12); }
+.joy-axes { display: flex; flex-wrap: wrap; gap: 1rem; color: #a3a3b8; font-size: 0.95rem; margin-bottom: 1rem; }
+.joy-axes .on { color: var(--yellow); font-weight: 700; }
+.joy-ask { font-size: 1.6rem; }
+.joy-ask b { color: var(--yellow); }
+.joy-ask.ok { color: #6be36b; font-weight: 700; }
+.joy-map { display: flex; flex-wrap: wrap; gap: 0.5rem 1.4rem; margin-bottom: 1rem; }
+.joy-map b { color: var(--yellow); font-weight: 400; font-family: var(--font-display); }
+.joy-players { display: grid; gap: 0.6rem; margin-bottom: 1rem; }
+.joy-players > div { display: flex; align-items: center; gap: 0.6rem; }
+.joy-players b { font-family: var(--font-display); font-weight: 400; font-size: 1.6rem; width: 2.6rem; }
+.joy-light { min-width: 3rem; padding: 0.3rem 0.6rem; text-align: center; border: 2px solid #555; border-radius: 0.4rem; color: #a3a3b8; }
+.joy-light.on { background: var(--pink); border-color: var(--pink); color: #fff; }
+
 </style>
   </head>
   <body>
@@ -2496,8 +2518,12 @@ function summarize(orders, fromDay, toDay) {
 //   Botón 2       -> back     (teclado: Escape, X, 2, Backspace)
 //   Botones 3-6   -> libres por ahora (teclado: 3-6)
 //
-// Jugador 2 (modo 2P): W A S D para moverse, F avanzar, G volver. Con dos
-// encoders USB, el segundo joystick conectado es el del jugador 2.
+// Jugador 2 (modo 2P): W A S D para moverse, F avanzar, G volver.
+// Con una sola placa USB, el 2P usa botones de la misma placa: de fábrica
+// los botones 9, 10, 11 y 12 (numeración de Windows) son arriba, abajo,
+// izquierda y derecha, y los botones 3 y 4 son avanzar y volver. Se cambian
+// desde la prueba de joystick del kiosco (Ctrl+Shift+J). Con dos placas USB,
+// la segunda conectada es entera del jugador 2.
 
 const KEY_MAP = {
   ArrowUp: 'up',
@@ -2564,6 +2590,35 @@ const PAD_BUTTONS = {
 
 const AXIS_THRESHOLD = 0.5;
 
+// Botones de la placa del 1P que maneja el jugador 2. Índice de la Gamepad
+// API (empieza en 0): el botón 9 de Windows es el índice 8.
+const P2_INPUTS = ['up', 'down', 'left', 'right', 'confirm', 'back'];
+const DEFAULT_P2_BUTTONS = { 8: 'up', 9: 'down', 10: 'left', 11: 'right', 2: 'confirm', 3: 'back' };
+const P2_BUTTONS_KEY = 'fatboy.joystick.p2';
+
+/** Lee los botones del 2P guardados en esta PC (o los de fábrica). */
+function loadP2Buttons(storage = globalThis.localStorage) {
+  try {
+    const saved = JSON.parse(storage.getItem(P2_BUTTONS_KEY));
+    if (saved && typeof saved === 'object') {
+      const map = {};
+      for (const [index, input] of Object.entries(saved)) {
+        if (/^\d+$/.test(index) && P2_INPUTS.includes(input)) map[index] = input;
+      }
+      if (Object.keys(map).length) return map;
+    }
+  } catch {}
+  return { ...DEFAULT_P2_BUTTONS };
+}
+
+/** Guarda los botones del 2P. Con null vuelve a los de fábrica. */
+function saveP2Buttons(map, storage = globalThis.localStorage) {
+  try {
+    if (map) storage.setItem(P2_BUTTONS_KEY, JSON.stringify(map));
+    else storage.removeItem(P2_BUTTONS_KEY);
+  } catch {}
+}
+
 /**
  * Convierte una "foto" de un gamepad en el conjunto de entradas presionadas.
  * @param {{buttons: {pressed:boolean}[], axes: number[]}} pad
@@ -2582,6 +2637,31 @@ function padSnapshot(pad) {
   return pressed;
 }
 
+/**
+ * Como padSnapshot, pero con el jugador: devuelve claves "1:up", "2:confirm"…
+ * En la placa del 1P, los botones de `p2Buttons` son del jugador 2. Una placa
+ * que ya es del 2P (segundo joystick conectado) es toda del jugador 2.
+ */
+function padPlayerSnapshot(pad, player = 1, p2Buttons = DEFAULT_P2_BUTTONS) {
+  if (player === 2) return new Set([...padSnapshot(pad)].map((input) => `2:${input}`));
+  const p2 = new Set();
+  const own = {
+    ...pad,
+    buttons: pad.buttons.map((b, i) => {
+      if (p2Buttons[i] === undefined) return b;
+      if (b && b.pressed) p2.add(`2:${p2Buttons[i]}`);
+      return { pressed: false };
+    }),
+  };
+  return new Set([...[...padSnapshot(own)].map((input) => `1:${input}`), ...p2]);
+}
+
+/** "2:up" -> ['up', 2] */
+function splitPlayerKey(key) {
+  const [player, input] = key.split(':');
+  return [input, Number(player)];
+}
+
 /** Entradas que se presionaron recién (flanco de subida). */
 function newlyPressed(previous, current) {
   return [...current].filter((input) => !previous.has(input));
@@ -2598,7 +2678,7 @@ function newlyReleased(previous, current) {
  * "mantener presionado" (código secreto, caminar en el juego).
  * Devuelve una función para desconectar.
  */
-function attachInputs(onInput, win = globalThis, onRelease = () => {}) {
+function attachInputs(onInput, win = globalThis, onRelease = () => {}, getP2Buttons = () => DEFAULT_P2_BUTTONS) {
   const onKey = (event) => {
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     const mapped = mapKeyPlayer(event.key);
@@ -2618,14 +2698,15 @@ function attachInputs(onInput, win = globalThis, onRelease = () => {}) {
   const poll = () => {
     const pads = win.navigator.getGamepads ? [...win.navigator.getGamepads()] : [];
     const players = padPlayers(pads);
+    const p2Buttons = getP2Buttons();
     for (const pad of pads) {
       if (!pad) continue;
-      const current = padSnapshot(pad);
-      for (const input of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
-        onInput(input, players.get(pad.index));
+      const current = padPlayerSnapshot(pad, players.get(pad.index), p2Buttons);
+      for (const key of newlyPressed(previous.get(pad.index) ?? new Set(), current)) {
+        onInput(...splitPlayerKey(key));
       }
-      for (const input of newlyReleased(previous.get(pad.index) ?? new Set(), current)) {
-        onRelease(input, players.get(pad.index));
+      for (const key of newlyReleased(previous.get(pad.index) ?? new Set(), current)) {
+        onRelease(...splitPlayerKey(key));
       }
       previous.set(pad.index, current);
     }
@@ -4379,9 +4460,11 @@ function kioskInput(input, player = 1) {
   );
 }
 
+let p2Buttons = loadP2Buttons();
+
 attachInputs(
   (input, player = 1) => {
-    if (kioskLocked) return;
+    if (kioskLocked || joy) return;
     music.wake();
     if (game) return game.input(input, player);
     if (secret) return secretInput(input);
@@ -4396,6 +4479,7 @@ attachInputs(
   },
   window,
   (input, player = 1) => {
+    if (joy) return;
     if (game) return game.release(input, player);
     if (input === 'up' && holdUp && holdUp.player === player) {
       clearTimeout(holdUp.timer);
@@ -4403,6 +4487,7 @@ attachInputs(
       if (!secret && state.screen === 'attract') kioskInput('up', player);
     }
   },
+  () => p2Buttons,
 );
 
 // ---------- código secreto y juego escondido (ver secret.js y game.js) ----------
@@ -4835,6 +4920,136 @@ async function grantSalesFolder() {
   else render();
 }
 
+// ---------- prueba de joystick (Ctrl+Shift+J o kiosco.html?joystick=1) ----------
+//
+// Muestra en vivo qué botón de la placa se aprieta (con el número de Windows)
+// y pide, uno por uno, los botones del 2P: arriba, abajo, izquierda,
+// derecha, avanzar y volver. Se guardan en esta PC.
+
+const JOY_LABELS = { up: 'ARRIBA', down: 'ABAJO', left: 'IZQUIERDA', right: 'DERECHA', confirm: 'AVANZAR', back: 'VOLVER' };
+const JOY_ARROWS = { up: '▲', down: '▼', left: '◀', right: '▶', confirm: 'AVANZAR', back: 'VOLVER' };
+const JOY_IDLE_MS = 60000;
+let joy = null; // { step, map, warn, pressed, lastInput, frame, done }
+
+function firstPad() {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
+  return pads.find(Boolean) ?? null;
+}
+
+function openJoystick() {
+  if (joy) return;
+  joy = { step: 0, map: {}, warn: '', pressed: new Set(), lastInput: Date.now(), done: false, frame: null };
+  const loop = () => {
+    if (!joy) return;
+    joyPoll();
+    renderJoystick();
+    joy.frame = requestAnimationFrame(loop);
+  };
+  joy.frame = requestAnimationFrame(loop);
+}
+
+function closeJoystick() {
+  if (!joy) return;
+  cancelAnimationFrame(joy.frame);
+  joy = null;
+  document.getElementById('joystick')?.remove();
+  render();
+}
+
+function joyPoll() {
+  const pad = firstPad();
+  const now = new Set();
+  pad?.buttons.forEach((b, i) => b?.pressed && now.add(i));
+  const fresh = [...now].filter((i) => !joy.pressed.has(i));
+  joy.pressed = now;
+  if (fresh.length || (pad && pad.axes.some((a) => Math.abs(a) >= 0.5))) joy.lastInput = Date.now();
+  if (Date.now() - joy.lastInput > JOY_IDLE_MS) return closeJoystick();
+  if (joy.done || !fresh.length) return;
+  const index = fresh[0];
+  if (index === 0 || index === 1) {
+    joy.warn = `El botón ${index + 1} es del 1P (avanzar / volver). Apretá otro.`;
+    sound.play('error');
+    return;
+  }
+  if (joy.map[index]) {
+    joy.warn = `El botón ${index + 1} ya es ${JOY_LABELS[joy.map[index]]} del 2P. Apretá otro.`;
+    sound.play('error');
+    return;
+  }
+  joy.map[index] = P2_INPUTS[joy.step];
+  joy.warn = '';
+  joy.step += 1;
+  sound.play('confirm');
+  if (joy.step === P2_INPUTS.length) {
+    p2Buttons = { ...joy.map };
+    saveP2Buttons(p2Buttons);
+    joy.done = true;
+    sound.play('fanfare');
+  }
+}
+
+function joyMapLine(map) {
+  return P2_INPUTS.map((input) => {
+    const index = Object.keys(map).find((i) => map[i] === input);
+    return `<span><b>${JOY_LABELS[input]}</b> botón ${index === undefined ? '—' : Number(index) + 1}</span>`;
+  }).join('');
+}
+
+function renderJoystick() {
+  let panel = document.getElementById('joystick');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'joystick';
+    document.body.appendChild(panel);
+  }
+  const pad = firstPad();
+  const count = Math.max(12, pad?.buttons.length ?? 0);
+  const buttons = Array.from(
+    { length: count },
+    (_, i) => `<span class="joy-btn ${joy.pressed.has(i) ? 'on' : ''}">${i + 1}</span>`,
+  ).join('');
+  const axes = pad ? pad.axes.map((a, i) => `<span class="${Math.abs(a) >= 0.5 ? 'on' : ''}">eje ${i}: ${a.toFixed(1)}</span>`).join('') : '';
+  // Cómo lo ve el kiosco con los botones guardados.
+  const active = new Set();
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()] : [];
+  const players = padPlayers(pads);
+  for (const p of pads) if (p) for (const key of padPlayerSnapshot(p, players.get(p.index), p2Buttons)) active.add(key);
+  const lights = (player) =>
+    P2_INPUTS.map((input) => `<span class="joy-light ${active.has(`${player}:${input}`) ? 'on' : ''}">${JOY_ARROWS[input]}</span>`).join('');
+  const ask = joy.done
+    ? '<p class="joy-ask ok">¡LISTO! Quedó guardado en esta PC. Probá abajo que cada botón prenda lo que corresponde.</p>'
+    : `<p class="joy-ask">Apretá el botón que va a ser <b>2P ${JOY_LABELS[P2_INPUTS[joy.step]]}</b> <small>(${joy.step + 1} de ${P2_INPUTS.length})</small></p>`;
+  panel.innerHTML = `
+    <div class="setup-card joy-card">
+      <h2>PRUEBA DE JOYSTICK · KIOSCO ${esc(KIOSK_LETTER)}</h2>
+      ${pad ? `<p class="setup-hint">${esc(pad.id)}</p>` : '<p class="setup-error">No se detecta el joystick. Apretá cualquier botón de la placa (Chrome lo muestra recién ahí).</p>'}
+      <div class="joy-buttons">${buttons}</div>
+      <div class="joy-axes">${axes}</div>
+      ${ask}
+      ${joy.warn ? `<p class="setup-error">${esc(joy.warn)}</p>` : ''}
+      <div class="joy-map">${joyMapLine(joy.done ? p2Buttons : joy.map)}</div>
+      <div class="joy-players">
+        <div><b>1P</b>${lights(1)}</div>
+        <div><b>2P</b>${lights(2)}</div>
+      </div>
+      <p class="setup-hint">Teclado: <b>Esc</b> salir · <b>C</b> configurar de nuevo · <b>R</b> volver a los de fábrica (9 ▲, 10 ▼, 11 ◀, 12 ▶, 3 avanzar, 4 volver). Se cierra solo al minuto sin tocar nada.</p>
+    </div>`;
+}
+
+function joystickKey(e) {
+  const key = e.key.toLowerCase();
+  if (e.key === 'Escape') return closeJoystick();
+  if (key === 'c') {
+    joy = { ...joy, step: 0, map: {}, warn: '', done: false };
+  } else if (key === 'r') {
+    p2Buttons = { ...DEFAULT_P2_BUTTONS };
+    saveP2Buttons(null);
+    joy = { ...joy, map: {}, warn: '', done: true };
+  }
+}
+
+if (new URLSearchParams(location.search).get('joystick') === '1') openJoystick();
+
 // ---------- configuración del kiosco (Ctrl+Shift+F) ----------
 
 
@@ -4895,6 +5110,15 @@ window.addEventListener(
       e.preventDefault();
       e.stopImmediatePropagation();
       toggleSetup(!setupOpen);
+    } else if (e.ctrlKey && e.shiftKey && (e.key === 'J' || e.key === 'j')) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (joy) closeJoystick();
+      else openJoystick();
+    } else if (joy) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      joystickKey(e);
     } else if (setupOpen) {
       if (e.key === 'Escape') toggleSetup(false);
       e.stopImmediatePropagation();

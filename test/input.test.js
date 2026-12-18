@@ -54,3 +54,30 @@ test('el segundo joystick conectado es el jugador 2', async () => {
   assert.equal(players.get(1), 1);
   assert.equal(players.get(3), 2);
 });
+
+test('una sola placa: botones 9-12 mueven al 2P y 3-4 son avanzar/volver del 2P', async () => {
+  const { padPlayerSnapshot } = await import('../src/input.js');
+  // Índices de la Gamepad API: botón 9 de Windows = 8.
+  assert.deepEqual([...padPlayerSnapshot(pad([8]))], ['2:up']);
+  assert.deepEqual([...padPlayerSnapshot(pad([9]))], ['2:down']);
+  assert.deepEqual([...padPlayerSnapshot(pad([10]))], ['2:left']);
+  assert.deepEqual([...padPlayerSnapshot(pad([11]))], ['2:right']);
+  assert.deepEqual([...padPlayerSnapshot(pad([2, 3]))].sort(), ['2:back', '2:confirm']);
+  // La palanca y los botones 1 y 2 siguen siendo del 1P.
+  assert.deepEqual([...padPlayerSnapshot(pad([0, 1], [-1, 0]))].sort(), ['1:back', '1:confirm', '1:left']);
+  // La segunda placa conectada es toda del 2P.
+  assert.deepEqual([...padPlayerSnapshot(pad([0], [0, 1]), 2)].sort(), ['2:confirm', '2:down']);
+});
+
+test('los botones del 2P se pueden cambiar y se guardan en la PC', async () => {
+  const { padPlayerSnapshot, loadP2Buttons, saveP2Buttons, DEFAULT_P2_BUTTONS } = await import('../src/input.js');
+  const data = new Map();
+  const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v), removeItem: (k) => data.delete(k) };
+  assert.deepEqual(loadP2Buttons(storage), DEFAULT_P2_BUTTONS);
+  saveP2Buttons({ 11: 'up', 8: 'right', 9: 'left', 10: 'down', 4: 'confirm', 5: 'back' }, storage);
+  const map = loadP2Buttons(storage);
+  assert.deepEqual([...padPlayerSnapshot(pad([11]), 1, map)], ['2:up']);
+  assert.deepEqual([...padPlayerSnapshot(pad([2]), 1, map)], ['1:button3']);
+  saveP2Buttons(null, storage);
+  assert.deepEqual(loadP2Buttons(storage), DEFAULT_P2_BUTTONS);
+});
