@@ -246,7 +246,14 @@ html, body {
   border: 0.3rem solid var(--c);
   border-radius: 1.2rem;
   box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--c);
-  animation: pop 0.15s ease-out;
+  /* El cuadro queda quieto; solo parpadea el contorno (naranja y celeste). */
+  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) infinite;
+}
+@keyframes frame-blink {
+  50% {
+    border-color: color-mix(in srgb, var(--c) 35%, #111118);
+    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 1rem var(--c);
+  }
 }
 .step-kicker { font-size: 1.3rem; letter-spacing: 0.2rem; color: var(--cyan); text-transform: uppercase; }
 .step h2 { margin: 0.2rem 0 1.4rem; font-family: var(--font-display); font-weight: normal; font-style: italic; font-size: 3.2rem; color: var(--yellow); text-shadow: 0.2rem 0.2rem 0 var(--pink); }
@@ -4631,6 +4638,17 @@ function closeGame() {
 // Para probar el juego sin código: kiosco.html?juego=1
 if (new URLSearchParams(location.search).get('juego') === '1') setTimeout(openGame, 0);
 
+// Solo cambia el número del contador: redibujar toda la pantalla cada segundo
+// hacía que el cuadro de opciones repitiera su animación de entrada y titilara.
+function updateTimer(secs) {
+  const timers = root.querySelectorAll('.timer');
+  if (!timers.length) return render();
+  for (const el of timers) {
+    el.textContent = String(secs).padStart(2, '0');
+    el.classList.toggle('warn', secs <= 10);
+  }
+}
+
 // Reloj: refresca el contador y vuelve al inicio a los 30 s de reposo.
 let lastSecond = null;
 setInterval(() => {
@@ -4638,7 +4656,7 @@ setInterval(() => {
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
   if (next !== state) withSound(null, () => update(next));
-  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) render();
+  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) updateTimer(second);
   lastSecond = second;
 }, 250);
 
