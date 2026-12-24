@@ -19,6 +19,7 @@ import {
   nextOrderCounter,
   formatOrderNumber,
   assignOrderNumber,
+  paymentEvent,
   asP2,
   EXTRAS_DONE,
 } from './kiosk.js';
@@ -43,6 +44,7 @@ import {
   orderKey,
 } from './secret.js';
 import { createGame } from './game.js';
+import { newPaymentRef, qrSvg, qrAvailable, createQrOrder, checkQrOrder, loadPending, savePending, pendingEntry } from './qr-pay.js';
 import { LOCK_CHECK_MS, remoteLockActive, storedLockConfig, storeLockConfig, storedLockState, isLockedNow, checkRemoteLock } from './remote-lock.js';
 
 const root = document.getElementById('app');
@@ -337,6 +339,7 @@ function renderCartBar() {
 }
 
 function renderCheckout(now) {
+  const subs = { finalizar: 'Imprimí tu ticket y pagá en la caja', qr: 'Pagá acá con tu celular' };
   const options = optionsFor(state)
     .map((o, i) => {
       const classes = ['pay-option', o.id];
@@ -345,7 +348,7 @@ function renderCheckout(now) {
       return `
         <div class="${classes.join(' ')}">
           <span class="pay-name">${esc(o.name)}</span>
-          ${o.available === false ? '<span class="pay-soon">PRÓXIMAMENTE</span>' : '<span class="pay-sub">Imprimí tu ticket y pagá en la caja</span>'}
+          ${o.available === false ? '<span class="pay-soon">PRÓXIMAMENTE</span>' : `<span class="pay-sub">${subs[o.id]}</span>`}
         </div>`;
     })
     .join('');
@@ -365,25 +368,65 @@ function renderCheckout(now) {
     </section>`;
 }
 
+function renderQr(now) {
+  const { phase, qr, total } = state.payment;
+  const notice = (title, text, hint = '') => `
+        <div class="qr-notice">
+          <h2>${title}</h2>
+          <p>${text}</p>
+          ${hint ? `<p class="hint"><span class="btn b1">1</span> ${hint}</p>` : ''}
+        </div>`;
+  const body = {
+    creating: () => notice('GENERANDO TU QR', 'Un segundo…'),
+    waiting: () => `
+        <div class="qr-code">${qrSvg(qr)}</div>
+        <div class="qr-side">
+          <div class="checkout-total">TOTAL<br><b>${formatPrice(total)}</b></div>
+          <ol class="qr-steps">
+            <li>Abrí la app de tu <b>banco o billetera</b></li>
+            <li><b>Escaneá</b> este código</li>
+            <li>Pagá con <b>dinero en cuenta o débito</b></li>
+          </ol>
+          <p class="qr-wait">ESPERANDO TU PAGO</p>
+          <p class="hint"><span class="btn b2">2</span> CANCELAR</p>
+        </div>`,
+    cancelling: () => notice('REVISANDO EL PAGO', 'Si ya pagaste, tu número aparece en unos segundos.'),
+    unknown: () => notice('NO PUDIMOS CONFIRMAR EL PAGO', 'Avisá en la caja. Si ya pagaste, <b>no pagues de nuevo</b>.', 'SALIR'),
+    error: () => notice('EL QR NO ESTÁ DISPONIBLE', 'No se cobró nada. Podés pagar en la caja.', 'VOLVER'),
+  }[phase]();
+  return `
+    <section class="screen checkout">
+      <header class="hud">
+        <div class="hud-title">PAGO CON QR</div>
+        ${phase === 'waiting' ? renderTimer(now) : '<div></div>'}
+        <div class="hud-logo">${logoSvg(84)}</div>
+      </header>
+      <div class="checkout-body qr-body">${body}</div>
+    </section>`;
+}
+
 function renderDone() {
   const { order } = state;
+  const steps = order?.paid
+    ? 'Tu pago está <b>confirmado</b>. Retirá tu <b>ticket</b><br>y esperá que llamemos a tu número.'
+    : 'Retirá tus <b>2 tickets</b>, pagá en la <b>caja</b><br>y guardá el sellado para retirar tu pedido.';
   return `
     <section class="screen done">
       <div class="neon-frame"></div>
       <div class="done-kicker">¡PEDIDO LISTO!</div>
       <div class="done-label">TU NÚMERO</div>
       <div class="done-number">${esc(order?.number ?? '')}</div>
-      <p class="done-steps">Retirá tus <b>2 tickets</b>, pagá en la <b>caja</b><br>y guardá el sellado para retirar tu pedido.</p>
+      <p class="done-steps">${steps}</p>
       <p class="hashtag">#POSTA</p>
     </section>`;
 }
 
 // Ticket impreso: dos copias iguales (caja y cliente).
-function ticketHtml(order) {
+function ticketHtml(order, menu) {
   const date = new Date(order.createdAt || Date.now());
   const when = date.toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
   const lines = order.items
-    .map((item) => `<tr><td>${esc(describeItem(state.menu, item))}</td><td class="r">${formatPrice(itemPrice(state.menu, item))}</td></tr>`)
+    .map((item) => `<tr><td>${esc(describeItem(menu, item))}</td><td class="r">${formatPrice(itemPrice(menu, item))}</td></tr>`)
     .join('');
   return `
     <div class="ticket">
@@ -394,20 +437,23 @@ function ticketHtml(order) {
       <div class="t-meta">${esc(when)} · Kiosco ${esc(KIOSK_LETTER)}</div>
       <table class="t-items">${lines}</table>
       <div class="t-total"><span>TOTAL</span><span>${formatPrice(order.total)}</span></div>
-      <div class="t-pay">PAGAR EN CAJA</div>
-      <div class="t-stamp">SELLO PAGADO</div>
+      ${
+        order.paid
+          ? `<div class="t-paid">PAGADO CON QR</div><div class="t-meta">Mercado Pago · ${esc(order.paid.id)}</div>`
+          : '<div class="t-pay">PAGAR EN CAJA</div><div class="t-stamp">SELLO PAGADO</div>'
+      }
       <div class="t-foot">#POSTA</div>
     </div>`;
 }
 
-function printOrder(order) {
+function printOrder(order, menu) {
   let area = document.getElementById('print-area');
   if (!area) {
     area = document.createElement('div');
     area.id = 'print-area';
     document.body.appendChild(area);
   }
-  area.innerHTML = ticketHtml(order) + ticketHtml(order);
+  area.innerHTML = ticketHtml(order, menu) + ticketHtml(order, menu);
   // Con Chrome abierto con --kiosk-printing (ver iniciar-kiosco.bat) imprime
   // directo en la impresora predeterminada, sin diálogo.
   setTimeout(() => window.print(), 50);
@@ -427,6 +473,9 @@ function render() {
     case 'checkout':
       root.innerHTML = renderCheckout(now);
       break;
+    case 'qr':
+      root.innerHTML = renderQr(now);
+      break;
     case 'done':
       root.innerHTML = renderDone();
       break;
@@ -437,25 +486,125 @@ function render() {
   music.setTrack(game ? 'trepada' : trackFor(state.screen));
 }
 
-function update(next) {
+// Lo que sigue a un pedido con número: stock, registro de ventas y tickets.
+function finishOrder(order, menu) {
+  registerSale(order.items, menu);
+  recordOrder(order, menu);
+  printOrder(order, menu);
+}
+
+// `force`: un pago confirmado se aplica aunque esté abierta la configuración.
+function update(next, force = false) {
   if (next === state) return;
-  if (setupOpen) return;
+  if (setupOpen && !force) return;
+  if (next.qrReady !== qrReady) next = { ...next, qrReady };
+  if (next.screen === 'qr' && !next.payment.ref) {
+    next = { ...next, payment: { ...next.payment, ref: newPaymentRef(KIOSK_LETTER) } };
+    requestQr(next);
+  }
   if (menuChanged && next.screen === 'attract') {
     next = { ...next, menu: currentMenu(), cursor: 0 };
     menuChanged = false;
   }
   if (next.screen === 'done' && next.order && !next.order.number) {
     next = assignOrderNumber(next, takeOrderNumber());
-    registerSale(next.order.items, next.menu);
-    recordOrder(next.order, next.menu);
     state = next;
     render();
-    printOrder(next.order);
+    finishOrder(next.order, next.menu);
     return;
   }
   state = next;
   render();
 }
+
+// ---------- pago con QR (ver qr-pay.js y servidor.ps1) ----------
+// Cada QR creado queda anotado en esta PC hasta que Mercado Pago dice que se
+// pagó, se canceló o venció. Así, si el kiosco se reinicia o se corta
+// internet justo después del pago, el pedido igual sale.
+
+const QR_POLL_MS = 3000;
+const QR_BACKGROUND_MS = 15_000;
+let qrReady = false;
+let pendingQr = loadPending(KIOSK_LETTER);
+
+function setPending(list) {
+  pendingQr = list;
+  savePending(KIOSK_LETTER, list);
+}
+
+function applyPayment(ref, event) {
+  const next = paymentEvent(state, ref, event, Date.now());
+  if (next === state) return false;
+  withSound(null, () => update(next, true));
+  return true;
+}
+
+async function requestQr({ payment, cart, menu }) {
+  const { ref, total } = payment;
+  try {
+    const { id, qr } = await createQrOrder({ kiosk: KIOSK_LETTER, ref, amount: total });
+    setPending([...pendingQr, pendingEntry({ ref, id, items: cart, total, menu })]);
+    applyPayment(ref, { type: 'ready', id, qr });
+  } catch {
+    applyPayment(ref, { type: 'failed' });
+  }
+}
+
+async function checkPending(entry) {
+  const onScreen = state.screen === 'qr' && state.payment.ref === entry.ref;
+  // Solo se deja vivo el QR que se está mostrando.
+  const cancel = !onScreen || state.payment.phase !== 'waiting';
+  const result = await checkQrOrder(entry.id, { cancel });
+  if (result.status === 'pending') return;
+  setPending(pendingQr.filter((e) => e.ref !== entry.ref));
+  if (result.status === 'cancelled') {
+    applyPayment(entry.ref, { type: 'cancelled' });
+    return;
+  }
+  const paid = { type: 'paid', id: entry.id, method: result.method };
+  if (applyPayment(entry.ref, paid)) return;
+  // Se pagó pero la pantalla ya no estaba: el pedido sale igual.
+  finishOrder(
+    {
+      number: takeOrderNumber(),
+      items: entry.items,
+      total: entry.total,
+      createdAt: Date.now(),
+      paid: { by: 'qr', id: entry.id, method: result.method },
+    },
+    entry.menu,
+  );
+}
+
+let qrBusy = false;
+let lastBackgroundCheck = 0;
+setInterval(async () => {
+  if (qrBusy || !pendingQr.length) return;
+  qrBusy = true;
+  try {
+    const active = state.screen === 'qr' ? pendingQr.find((e) => e.ref === state.payment.ref) : null;
+    if (active) {
+      await checkPending(active);
+    } else if (Date.now() - lastBackgroundCheck >= QR_BACKGROUND_MS) {
+      lastBackgroundCheck = Date.now();
+      for (const entry of pendingQr) await checkPending(entry);
+    }
+  } catch (err) {
+    console.error(err); // sin conexión: se reintenta
+  } finally {
+    qrBusy = false;
+  }
+}, QR_POLL_MS);
+
+async function refreshQrReady() {
+  const ready = await qrAvailable(KIOSK_LETTER);
+  if (ready === qrReady) return;
+  qrReady = ready;
+  state = { ...state, qrReady };
+  if (state.screen === 'checkout') render();
+}
+refreshQrReady();
+setInterval(refreshQrReady, 30_000);
 
 // Sonidos arcade: se elige el sonido comparando el estado antes y después.
 // Con ?sonido=0 en la dirección se silencia.
@@ -687,7 +836,7 @@ setInterval(() => {
   const next = tick(state, now);
   const second = secondsUntilIdle(state, now);
   if (next !== state) withSound(null, () => update(next));
-  else if (state.screen !== 'attract' && state.screen !== 'done' && second !== lastSecond) updateTimer(second);
+  else if (state.screen !== 'attract' && state.screen !== 'done' && (state.screen !== 'qr' || state.payment.phase === 'waiting') && second !== lastSecond) updateTimer(second);
   lastSecond = second;
 }, 250);
 

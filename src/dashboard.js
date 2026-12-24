@@ -973,6 +973,7 @@ function pickupCard(order, ready) {
       <button class="order-main" data-action="${ready ? 'pickup-done' : 'pickup-ready'}" data-key="${key}" title="${ready ? 'Marcar como entregado' : 'Marcar como listo para retirar'}">
         <span class="order-num">${esc(order.number)}</span>
         <span class="order-time">${ready ? 'listo' : 'pedido'} ${esc(hhmm(ready ? order.readyAt : order.at))} · ${esc(age)}</span>
+        ${order.paid?.by === 'qr' ? `<span class="order-paid">PAGADO CON QR${order.paid.method === 'credit_card' ? ' · CRÉDITO' : ''}</span>` : ''}
         <ul class="order-items">${lines}</ul>
         <span class="order-cta">${ready ? 'ENTREGADO ✓' : 'LISTO PARA RETIRAR ▶'}</span>
       </button>

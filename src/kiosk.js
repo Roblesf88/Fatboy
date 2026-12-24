@@ -3,6 +3,7 @@
 //
 // Pantallas:
 //   attract -> select -> size -> side -> sauce -> drink -> extra -> cart -> checkout -> done
+//   checkout -> qr -> done   (pago con QR, ver startPayment y paymentEvent)
 //
 // "extra" es de elección múltiple: el botón 1 marca o desmarca (hasta
 // MAX_EXTRAS) y la última opción, LISTO, agrega el combo al pedido.
@@ -19,11 +20,16 @@ import { SIZES } from './menu.js';
 export const IDLE_TIMEOUT_MS = 30_000;
 // En la pantalla "pedido listo" se vuelve al inicio antes.
 export const DONE_TIMEOUT_MS = 15_000;
+// Tiempo para pagar el QR. Después se cancela.
+export const QR_TIMEOUT_MS = 180_000;
+// Si no se puede confirmar la cancelación en este tiempo, se manda a la caja.
+export const QR_CANCEL_WAIT_MS = 30_000;
 // Medios de pago de la pantalla final. Los deshabilitados se muestran como
 // "próximamente" y no se pueden elegir.
 export const CHECKOUT_OPTIONS = [
   { id: 'finalizar', name: 'Finalizar pedido', available: true },
   { id: 'nfc', name: 'Tarjeta NFC', available: false },
+  // Se habilita con state.qrReady (servidor con Mercado Pago configurado).
   { id: 'qr', name: 'QR', available: false },
 ];
 export const SELECT_COLUMNS = 3;
@@ -47,6 +53,8 @@ export function createState(menu, now = 0) {
     lastInputAt: now,
     message: null,
     order: null,
+    qrReady: false,
+    payment: null, // pago con QR en curso, ver startPayment
     p2: null, // jugador 2: { screen, cursor, draft, message } o null
   };
 }
@@ -131,7 +139,7 @@ export function optionsFor(state) {
         available: id !== 'pagar' || (state.cart.length > 0 && !state.p2?.draft),
       }));
     case 'checkout':
-      return CHECKOUT_OPTIONS;
+      return CHECKOUT_OPTIONS.map((o) => (o.id === 'qr' ? { ...o, available: Boolean(state.qrReady) && cartTotal(state) > 0 } : o));
     default:
       return [];
   }
@@ -193,7 +201,8 @@ export function formatPrice(amount) {
 function go(state, screen, extra = {}) {
   const next = { ...state, screen, message: null, ...extra };
   // Al volver al inicio o ir a pagar, el jugador 2 deja de jugar.
-  if (screen === 'attract' || screen === 'checkout' || screen === 'done') next.p2 = null;
+  if (['attract', 'checkout', 'qr', 'done'].includes(screen)) next.p2 = null;
+  if (screen !== 'qr') next.payment = null;
   next.cursor = extra.cursor ?? firstAvailable(optionsFor(next));
   return next;
 }
@@ -297,7 +306,11 @@ function confirm(state) {
         const order = { number: null, items: state.cart, total: cartTotal(state), createdAt: state.lastInputAt };
         return go(state, 'done', { order, cart: [], draft: null });
       }
+      if (choice.id === 'qr') return startPayment(state);
       return state;
+
+    case 'qr':
+      return leavePayment(state);
 
     case 'done':
       return go(state, 'attract', { order: null });
@@ -339,6 +352,8 @@ function back(state) {
       return go(state, 'select', { draft: null });
     case 'checkout':
       return go(state, 'cart', { cursor: PAY_CURSOR });
+    case 'qr':
+      return ['creating', 'waiting'].includes(state.payment.phase) ? setPhase(state, 'cancelling', state.lastInputAt) : leavePayment(state);
     case 'done':
       return go(state, 'attract', { order: null });
     default:
@@ -398,7 +413,7 @@ function joinP2(state) {
 
 function handleInputP2(state, input, now) {
   // Durante el pago y en "pedido listo" el jugador 2 no juega.
-  if (state.screen === 'checkout' || state.screen === 'done') return state;
+  if (['checkout', 'qr', 'done'].includes(state.screen)) return state;
   const touched = { ...state, lastInputAt: now };
   if (!state.p2) {
     // Solo entra con su botón de avanzar.
@@ -429,6 +444,7 @@ function handleInputP2(state, input, now) {
  */
 export function tick(state, now) {
   if (state.screen === 'attract') return state;
+  if (state.screen === 'qr') return tickPayment(state, now);
   const limit = state.screen === 'done' ? DONE_TIMEOUT_MS : IDLE_TIMEOUT_MS;
   if (now - state.lastInputAt >= limit) {
     return go(state, 'attract', { cart: [], draft: null, order: null });
@@ -437,7 +453,81 @@ export function tick(state, now) {
 }
 
 export function secondsUntilIdle(state, now) {
+  if (state.screen === 'qr') return Math.max(0, Math.ceil((QR_TIMEOUT_MS - (now - state.payment.startedAt)) / 1000));
   return Math.max(0, Math.ceil((IDLE_TIMEOUT_MS - (now - state.lastInputAt)) / 1000));
+}
+
+// ---------- pago con QR ----------
+//
+// state.payment = { ref, id, qr, total, phase, startedAt, phaseAt, timedOut }
+//   creating    pidiendo el QR al servidor
+//   waiting     QR en pantalla, esperando el pago
+//   cancelling  el cliente volvió o se acabó el tiempo. Puede haber pagado
+//               justo antes, así que se espera a que Mercado Pago confirme.
+//   unknown     no hubo respuesta: se manda al cliente a la caja
+//   error       no se pudo generar el QR
+// `ref` lo pone app.js. El pedido solo se confirma con el evento 'paid'.
+
+function startPayment(state) {
+  const now = state.lastInputAt;
+  const payment = { ref: null, id: null, qr: null, total: cartTotal(state), phase: 'creating', startedAt: now, phaseAt: now, timedOut: false };
+  return go(state, 'qr', { payment });
+}
+
+function setPhase(state, phase, now, extra = {}) {
+  return { ...state, payment: { ...state.payment, phase, phaseAt: now, ...extra } };
+}
+
+function leavePayment(state) {
+  if (state.payment.phase === 'error') return go(state, 'checkout');
+  if (state.payment.phase === 'unknown') return go(state, 'attract', { cart: [], draft: null });
+  return state;
+}
+
+function tickPayment(state, now) {
+  const { phase, startedAt, phaseAt } = state.payment;
+  if ((phase === 'creating' || phase === 'waiting') && now - startedAt >= QR_TIMEOUT_MS) {
+    return setPhase(state, 'cancelling', now, { timedOut: true });
+  }
+  if (phase === 'cancelling' && now - phaseAt >= QR_CANCEL_WAIT_MS) return setPhase(state, 'unknown', now);
+  if ((phase === 'error' || phase === 'unknown') && now - phaseAt >= IDLE_TIMEOUT_MS) {
+    return go(state, 'attract', { cart: [], draft: null });
+  }
+  return state;
+}
+
+/**
+ * Novedad del pago `ref`. Si ya no es el pago en pantalla, no cambia nada.
+ * @param {{type: 'ready'|'failed'|'paid'|'cancelled', id?: string, qr?: string, method?: string}} event
+ */
+export function paymentEvent(state, ref, event, now) {
+  if (state.screen !== 'qr' || !ref || state.payment.ref !== ref) return state;
+  const { phase, timedOut } = state.payment;
+  const touched = { ...state, lastInputAt: now };
+  switch (event.type) {
+    case 'ready':
+      // Si ya tocó "volver", queda cancelando: solo se anota el id.
+      return setPhase(touched, phase === 'creating' ? 'waiting' : phase, phase === 'creating' ? now : state.payment.phaseAt, { id: event.id, qr: event.qr });
+    case 'failed':
+      return phase === 'creating' ? setPhase(touched, 'error', now) : go(touched, 'checkout');
+    case 'paid': {
+      const order = {
+        number: null,
+        items: state.cart,
+        total: state.payment.total,
+        createdAt: now,
+        paid: { by: 'qr', id: event.id, method: event.method || null },
+      };
+      return go(touched, 'done', { order, cart: [], draft: null });
+    }
+    case 'cancelled': {
+      const expired = timedOut || phase === 'waiting';
+      const next = go(touched, 'checkout');
+      return expired ? { ...next, message: 'Se terminó el tiempo del QR. No se cobró nada.' } : next;
+    }
+    default:
+      return state;
+  }
 }
 
 // ---------- número de pedido ----------
