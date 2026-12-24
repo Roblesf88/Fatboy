@@ -38,13 +38,13 @@ function Get-MpConfig {
 }
 
 # Llama a Mercado Pago. Devuelve @{ status; data }; status 0 = sin conexion.
-function Invoke-Mp([string]$token, [string]$method, [string]$path, $body, [string]$key) {
-  $req = [Net.HttpWebRequest]::Create($MpApi + $path)
+function Invoke-Mp([string]$token, [string]$method, [string]$path, $body, [string]$key, [string]$base = $MpApi) {
+  $req = [Net.HttpWebRequest]::Create($base + $path)
   $req.Method = $method
   $req.Timeout = 8000
   $req.ReadWriteTimeout = 8000
   $req.Accept = 'application/json'
-  $req.Headers.Add('Authorization', "Bearer $token")
+  if ($token) { $req.Headers.Add('Authorization', "Bearer $token") }
   if ($key) { $req.Headers.Add('X-Idempotency-Key', $key) }
   $res = $null
   try {

@@ -164,7 +164,7 @@ El kiosco muestra un QR único para cada pedido, con el importe exacto. El núme
 ### Una sola vez, en la notebook del servidor
 
 1. En [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) crear una aplicación para cobrar con **Código QR** y copiar el **Access Token** de producción.
-2. Abrir **`configurar-mercadopago.bat`** con el mismo usuario de Windows que abre el servidor, pegar el token y elegir la sucursal (o crearla). Crea una caja por kiosco y prueba un QR de $100 que cancela enseguida.
+2. Abrir **`configurar-mercadopago.bat`** con el mismo usuario de Windows que abre el servidor, pegar el token y elegir la sucursal (o crearla: la provincia se elige de una lista y, si Mercado Pago rechaza un dato, vuelve a pedir solo ese). Crea una caja por kiosco y prueba un QR de $100 que cancela enseguida.
 3. Cerrar y volver a abrir `servidor-fatboy.bat`. En los kioscos, la opción QR se habilita sola en menos de un minuto.
 
 Antes de usarlo con clientes: que no quede ningún artículo a la venta con el precio provisorio **99999** (el QR cobra lo que dice el menú) y hacer una compra real de poco importe.
@@ -252,7 +252,7 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `planilla/ventas.gs`: script para pegar en la planilla de Google (PIN maestro, PC autorizada por sucursal y ventas del mes).
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
 - `src/qr-pay.js`: pago con QR del lado del kiosco (dibuja el QR, consulta el pago, guarda los pendientes). Testeado.
-- `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial.
+- `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial, con `scripts/ubicacion.ps1` para la dirección de la sucursal.
 - `src/vendor/qrcode.js`: generador de QR ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), licencia MIT).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).

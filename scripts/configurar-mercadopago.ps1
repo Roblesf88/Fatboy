@@ -3,6 +3,7 @@
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'mercadopago.ps1')
+. (Join-Path $PSScriptRoot 'ubicacion.ps1')
 
 function Fail([string]$text) {
   Write-Host ''
@@ -28,41 +29,23 @@ $user = $me.data.id
 Write-Host "  Cuenta: $($me.data.nickname)" -ForegroundColor Green
 
 # ---------- sucursal ----------
-$found = Invoke-Mp $token 'GET' "/users/$user/stores/search" $null $null
-if ($found.status -ne 200) { Fail (Get-MpError $found) }
-$stores = @(@($found.data)[0].results | Where-Object { $_ })
 $store = $null
-if ($stores.Count) {
-  Write-Host ''
-  Write-Host '  Sucursales de tu cuenta:'
-  for ($i = 0; $i -lt $stores.Count; $i++) { Write-Host "    $($i + 1)) $($stores[$i].name)" }
-  Write-Host '    0) Crear una nueva'
+while (-not $store) {
+  $found = Invoke-Mp $token 'GET' "/users/$user/stores/search" $null $null
+  if ($found.status -ne 200) { Fail (Get-MpError $found) }
+  $stores = @(@($found.data)[0].results | Where-Object { $_ })
   $choice = 0
-  if (-not [int]::TryParse((Read-Host '  Numero de la sucursal de estos kioscos'), [ref]$choice) -or $choice -lt 0 -or $choice -gt $stores.Count) { Fail 'Ese numero no esta en la lista.' }
+  if ($stores.Count) {
+    Write-Host ''
+    Write-Host '  Sucursales de tu cuenta:'
+    for ($n = 0; $n -lt $stores.Count; $n++) { Write-Host "    $($n + 1)) $($stores[$n].name)" }
+    Write-Host '    0) Crear una nueva'
+    $choice = Read-Choice '  Numero de la sucursal de estos kioscos' 0 $stores.Count
+  } else {
+    Write-Host '  Tu cuenta todavia no tiene sucursales: vamos a crear una.'
+  }
   if ($choice -gt 0) { $store = $stores[$choice - 1].id }
-}
-if (-not $store) {
-  Write-Host ''
-  Write-Host '  Datos reales del local (Mercado Pago los usa para los impuestos y el mapa):'
-  $name = Read-Host '  Nombre de la sucursal'
-  $street = Read-Host '  Calle (sin el numero)'
-  $number = Read-Host '  Numero'
-  $city = Read-Host '  Ciudad o barrio'
-  $state = Read-Host '  Provincia'
-  Write-Host '  En Google Maps, clic derecho sobre el local: arriba salen dos numeros. Hace clic para copiarlos.'
-  $coords = Read-Host '  Pegalos aca (ejemplo -34.6037, -58.3816)'
-  if ($coords -notmatch '^\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*$') { Fail 'No se entendieron los dos numeros de Google Maps.' }
-  $culture = [Globalization.CultureInfo]::InvariantCulture
-  $created = Invoke-Mp $token 'POST' "/users/$user/stores" @{
-    name = $name
-    external_id = 'FATBOY' + (Get-Date -Format 'yyyyMMddHHmmss')
-    location = @{
-      street_name = $street; street_number = $number; city_name = $city; state_name = $state
-      latitude = [double]::Parse($Matches[1], $culture); longitude = [double]::Parse($Matches[2], $culture)
-    }
-  } $null
-  if ($created.status -ne 200 -and $created.status -ne 201) { Fail "No se pudo crear la sucursal. $(Get-MpError $created)" }
-  $store = $created.data.id
+  else { $store = New-Store $token $user }
 }
 
 # ---------- una caja por kiosco ----------
