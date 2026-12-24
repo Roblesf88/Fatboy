@@ -238,7 +238,16 @@ html, body {
   border: 0.3rem solid var(--c);
   border-radius: 1.2rem;
   box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--c);
-  animation: pop 0.15s ease-out;
+  /* El cuadro queda quieto; solo parpadea el contorno (las dos líneas del marco).
+     El brillo de afuera no cambia, así no parece que el cuadro aparece y desaparece. */
+  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite;
+}
+.step.stay { animation: frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite; }
+@keyframes frame-blink {
+  50% {
+    border-color: color-mix(in srgb, var(--c) 35%, #111118);
+    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 3rem var(--c);
+  }
 }
 .step-kicker { font-size: 1.3rem; letter-spacing: 0.2rem; color: var(--cyan); text-transform: uppercase; }
 .step h2 { margin: 0.2rem 0 1.4rem; font-family: var(--font-display); font-weight: normal; font-style: italic; font-size: 3.2rem; color: var(--yellow); text-shadow: 0.2rem 0.2rem 0 var(--pink); }
@@ -374,6 +383,25 @@ html, body {
 .pay-option.finalizar.active .pay-sub { color: #102; }
 .hint { display: flex; align-items: center; gap: 0.5rem; }
 
+/* ---------- PAGO CON QR ---------- */
+
+.pay-option.qr { min-width: 28rem; }
+.pay-option.qr:not(.disabled) { border-color: var(--cyan); }
+.pay-option.qr.active { background: var(--cyan); color: #000; box-shadow: 0 0 1.8rem var(--cyan); }
+.pay-option.qr.active .pay-sub { color: #012; }
+.qr-body { flex-direction: row; gap: 5rem; }
+/* Fondo blanco y margen: sin eso los celulares no leen el código. */
+.qr-code { width: 34rem; height: 34rem; padding: 3rem; background: #fff; border-radius: 1rem; box-shadow: 0 0 2.4rem var(--cyan); }
+.qr-code svg { display: block; width: 100%; height: 100%; }
+.qr-side { display: flex; flex-direction: column; align-items: flex-start; gap: 1.4rem; text-align: left; }
+.qr-steps { margin: 0; padding-left: 2rem; font-family: Arial, sans-serif; font-size: 1.8rem; line-height: 1.7; }
+.qr-steps b { color: var(--cyan); }
+.qr-wait { margin: 0; font-family: var(--font-display); font-size: 2.4rem; letter-spacing: 0.15rem; color: var(--green); }
+.qr-notice { text-align: center; }
+.qr-notice h2 { font-family: var(--font-display); font-weight: normal; font-size: 5rem; margin: 0; color: var(--yellow); text-shadow: 0.3rem 0.3rem 0 var(--pink); }
+.qr-notice p { font-family: Arial, sans-serif; font-size: 2rem; }
+.qr-notice .hint { justify-content: center; font-size: 1.4rem; }
+
 /* ---------- PEDIDO LISTO ---------- */
 
 .done { align-items: center; justify-content: center; text-align: center; gap: 1rem; }
@@ -420,6 +448,7 @@ html, body {
   .t-items .r { text-align: right; white-space: nowrap; padding-left: 2mm; }
   .t-total { display: flex; justify-content: space-between; margin-top: 2mm; font-size: 14pt; font-weight: bold; }
   .t-pay { margin-top: 3mm; text-align: center; font-weight: bold; letter-spacing: 2pt; }
+  .t-paid { margin-top: 3mm; padding: 2mm; text-align: center; font-weight: bold; font-size: 13pt; border: 2px solid #000; }
   .t-stamp { margin: 3mm auto 0; width: 60mm; height: 18mm; border: 1.5px dashed #000; display: flex; align-items: flex-end; justify-content: center; font-size: 7pt; letter-spacing: 2pt; padding-bottom: 1mm; }
   .t-foot { text-align: center; margin-top: 2mm; font-size: 8pt; }
 }

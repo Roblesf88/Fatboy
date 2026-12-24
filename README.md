@@ -9,8 +9,8 @@ Flujo de pedido completo, manejado solo con la palanca (4 direcciones) y los bot
 2. **Elegí tu burger**: las burgers son "personajes" en una grilla de 3 columnas, con ficha, barras de atributos y precio desde.
 3. **Subventanas** en orden: tamaño (simple / doble / triple, viene marcada la **doble**), acompañamiento, **salsa** (una sola, sin costo; "Sin salsa" al final), bebida y **extras** (hasta 2, se marcan y se confirma con LISTO / SIN EXTRAS).
 4. **Tu pedido**: barra inferior con el detalle y el total, y las opciones **PAGAR**, **OTRA** y **CANCELAR**. Viene marcada **OTRA** (al medio): para pagar hay que moverse a la izquierda. Si el cliente vuelve al pedido con "volver" (desde el pago o desde la grilla), queda marcada **PAGAR**.
-5. **Pago**: muestra el total y **FINALIZAR PEDIDO**. Tarjeta NFC y QR aparecen como "próximamente".
-6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio.
+5. **Pago**: muestra el total, **FINALIZAR PEDIDO** (paga en la caja) y **QR** (paga ahí mismo con el celular, si está [configurado](#cobro-con-qr-de-mercado-pago)).
+6. **Pedido listo**: muestra el número de pedido (por ejemplo **A001**) e imprime **dos tickets iguales** con el detalle, el total, "PAGAR EN CAJA" y un recuadro para el sello de pagado. El cliente paga en la caja y le devuelven uno sellado. A los 15 s vuelve al inicio. Si pagó con QR, los tickets dicen **PAGADO CON QR** en lugar del recuadro.
 
 ### Número de pedido por kiosco
 
@@ -157,6 +157,29 @@ Para un televisor o monitor que vean los clientes. Doble clic en **`abrir-pantal
 - Si la pantalla es un **segundo monitor** a la derecha del principal, editar `abrir-pantalla.bat` (clic derecho → Editar) y seguir la indicación de la línea `POSICION`.
 - Si está en otra PC, tiene que abrir `pantalla.html` desde la misma carpeta compartida en red.
 
+## Cobro con QR de Mercado Pago
+
+El kiosco muestra un QR único para cada pedido, con el importe exacto. El número y los tickets salen **solo cuando Mercado Pago confirma el pago**.
+
+### Una sola vez, en la notebook del servidor
+
+1. En [Tus integraciones](https://www.mercadopago.com.ar/developers/panel/app) crear una aplicación para cobrar con **Código QR** y copiar el **Access Token** de producción.
+2. Abrir **`configurar-mercadopago.bat`** con el mismo usuario de Windows que abre el servidor, pegar el token y elegir la sucursal (o crearla: la provincia se elige de una lista y, si Mercado Pago rechaza un dato, vuelve a pedir solo ese). Crea una caja por kiosco y prueba un QR de $100 que cancela enseguida.
+3. Cerrar y volver a abrir `servidor-fatboy.bat`. En los kioscos, la opción QR se habilita sola en menos de un minuto.
+
+Antes de usarlo con clientes: que no quede ningún artículo a la venta con el precio provisorio **99999** (el QR cobra lo que dice el menú) y hacer una compra real de poco importe.
+
+El Access Token queda cifrado en `%LOCALAPPDATA%\Fatboy` de esa PC. No va en la carpeta del kiosco, en el repositorio ni en los kioscos.
+
+### Cómo se comporta
+
+- El cliente tiene **3 minutos** para pagar. Con "volver" o al terminar el tiempo, el QR se cancela.
+- Si pagó justo antes de cancelar, el pedido sale igual. Lo mismo si se reinicia el kiosco o se corta internet: queda anotado en esa PC y se imprime cuando Mercado Pago lo confirma.
+- Si no hay respuesta, manda al cliente a la caja y le avisa que no pague de nuevo.
+- En la pestaña **Pedidos** del dashboard esos pedidos llevan la marca **PAGADO CON QR** (y **CRÉDITO** si se pagó así).
+- Las devoluciones se hacen desde la app de Mercado Pago.
+- **Crédito**: la API de QR de Mercado Pago no documenta una forma de excluir la tarjeta de crédito. La pantalla pide dinero en cuenta o débito, pero no puede impedirlo.
+
 ## Bloqueo a distancia, ventas del mes y PC autorizada (para el dueño)
 
 Una planilla de Google del dueño sirve para tres cosas, por sucursal y sin servidor:
@@ -228,6 +251,9 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/remote-lock.js`: bloqueo a distancia por sucursal, alta de la PC autorizada y envío de ventas del mes. Testeado.
 - `planilla/ventas.gs`: script para pegar en la planilla de Google (PIN maestro, PC autorizada por sucursal y ventas del mes).
 - `src/dashboard.js` + `dashboard.css`: el dashboard (`dashboard.dev.html` en desarrollo: http://localhost:8080/dashboard.dev.html).
+- `src/qr-pay.js`: pago con QR del lado del kiosco (dibuja el QR, consulta el pago, guarda los pendientes). Testeado.
+- `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial, con `scripts/ubicacion.ps1` para la dirección de la sucursal.
+- `src/vendor/qrcode.js`: generador de QR ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), licencia MIT).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
 - `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).

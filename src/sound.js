@@ -54,6 +54,7 @@ export const SOUNDS = {
  */
 export function soundFor(prev, next, input) {
   if (input == null) {
+    if (next.screen === 'done' && prev.screen !== 'done') return 'fanfare'; // se confirmó el pago con QR
     return prev.screen !== 'attract' && next.screen === 'attract' ? 'timeout' : null;
   }
   if (prev.screen === 'attract' && next.screen !== 'attract') return 'coin';

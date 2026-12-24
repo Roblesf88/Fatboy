@@ -220,9 +220,9 @@ function atCheckout() {
   return s;
 }
 
-test('pago: "Finalizar pedido" seleccionado; NFC y QR son "próximamente"', () => {
+test('pago: solo "Finalizar pedido" (mostrador) y QR; sin QR configurado es "próximamente"', () => {
   let s = atCheckout();
-  assert.deepEqual(optionsFor(s).map((o) => [o.id, o.available]), [['finalizar', true], ['nfc', false], ['qr', false]]);
+  assert.deepEqual(optionsFor(s).map((o) => [o.id, o.available]), [['finalizar', true], ['qr', false]]);
   assert.equal(s.cursor, 0);
   s = press(s, 'right', 'confirm');
   assert.equal(s.screen, 'checkout');

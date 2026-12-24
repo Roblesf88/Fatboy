@@ -20,6 +20,9 @@ if ($Setup) {
   exit 0
 }
 
+# Cobro con QR de Mercado Pago (opcional, ver configurar-mercadopago.bat).
+. (Join-Path $PSScriptRoot 'mercadopago.ps1')
+
 # Solo se pueden escribir o borrar datos (no programas ni paginas).
 $Writable = @('.js', '.json', '.txt', '.csv', '.jpg', '.jpeg', '.png', '.webp', '.gif')
 $Types = @{
@@ -104,6 +107,9 @@ function Handle($ctx) {
     $kiosk = if (Test-Path -LiteralPath (Join-Path $Root 'kiosco.html')) { 'SI' } else { 'NO (esta no es la carpeta del kiosco)' }
     return SendText $ctx 200 ("SERVIDOR FATBOY ANDANDO`r`nPC: $($env:COMPUTERNAME) ($Ip)`r`nCarpeta: $Root`r`nkiosco.html en la carpeta: $kiosk")
   }
+  if ($path -like '/__fatboy/mp/*') {
+    return Handle-Mp $ctx $path.Substring('/__fatboy/mp/'.Length)
+  }
   if ($path -eq '/__fatboy/list') {
     $dir = Resolve-Local ($req.QueryString['dir'])
     if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { return SendText $ctx 404 'No encontrado' }
@@ -154,6 +160,9 @@ Write-Host "  Carpeta: $Root"
 Write-Host "  En los kioscos abri iniciar-kiosco.bat desde la carpeta compartida."
 Write-Host "  O en Chrome: http://$($Ip):$Port/kiosco.html"
 Write-Host "  Para probar desde otra PC: http://$($Ip):$Port/estado" -ForegroundColor Yellow
+$mp = Get-MpConfig
+if ($mp) { Write-Host "  QR de Mercado Pago: conectado ($($mp.account))" -ForegroundColor Green }
+else { Write-Host '  QR de Mercado Pago: sin configurar (configurar-mercadopago.bat)' }
 Write-Host '  Deja esta ventana abierta (se puede minimizar).'
 Write-Host ''
 

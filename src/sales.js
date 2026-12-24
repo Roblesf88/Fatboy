@@ -4,8 +4,8 @@
 // en la carpeta del kiosco, con el mismo permiso que usa para el stock. El
 // dashboard lee esos archivos y arma el calendario de ventas.
 //
-// Ojo: son los pedidos hechos en el kiosco. Se cobran en la caja, así que
-// esto no confirma que cada uno se haya pagado.
+// Ojo: son los pedidos hechos en el kiosco. Los que se cobran en la caja no
+// quedan confirmados acá. Los pagados con QR sí: llevan `paid`.
 
 import { SIZES } from './menu.js';
 import { burgerPrice } from './kiosk.js';
@@ -53,7 +53,8 @@ export function makeOrderRecord(menu, order, letter, at = new Date()) {
       extras: extras.map(part),
     };
   });
-  return { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
+  const rec = { number: order.number, kiosk: letter, at: new Date(at).toISOString(), total: order.total, items };
+  return order.paid ? { ...rec, paid: order.paid } : rec;
 }
 
 export function serializeOrders(orders) {
