@@ -246,13 +246,15 @@ html, body {
   border: 0.3rem solid var(--c);
   border-radius: 1.2rem;
   box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--c);
-  /* El cuadro queda quieto; solo parpadea el contorno (naranja y celeste). */
-  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) infinite;
+  /* El cuadro queda quieto; solo parpadea el contorno (las dos líneas del marco).
+     El brillo de afuera no cambia, así no parece que el cuadro aparece y desaparece. */
+  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite;
 }
+.step.stay { animation: frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite; }
 @keyframes frame-blink {
   50% {
     border-color: color-mix(in srgb, var(--c) 35%, #111118);
-    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 1rem var(--c);
+    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 3rem var(--c);
   }
 }
 .step-kicker { font-size: 1.3rem; letter-spacing: 0.2rem; color: var(--cyan); text-transform: uppercase; }
@@ -1984,11 +1986,10 @@ const DONE_TIMEOUT_MS = 15_000;
 const QR_TIMEOUT_MS = 180_000;
 // Si no se puede confirmar la cancelación en este tiempo, se manda a la caja.
 const QR_CANCEL_WAIT_MS = 30_000;
-// Medios de pago de la pantalla final. Los deshabilitados se muestran como
-// "próximamente" y no se pueden elegir.
+// Medios de pago de la pantalla final: pagar en el mostrador o con QR.
+// Los deshabilitados se muestran como "próximamente" y no se pueden elegir.
 const CHECKOUT_OPTIONS = [
   { id: 'finalizar', name: 'Finalizar pedido', available: true },
-  { id: 'nfc', name: 'Tarjeta NFC', available: false },
   // Se habilita con state.qrReady (servidor con Mercado Pago configurado).
   { id: 'qr', name: 'QR', available: false },
 ];
@@ -6921,24 +6922,40 @@ function renderControlsHint() {
   return `<div class="controls-hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER</div>`;
 }
 
+const FRAME_BLINK_MS = 900; // igual que frame-blink en styles.css
+let lastHtml = '';
 function render() {
   if (kioskLocked) return;
   const now = Date.now();
+  let html;
   switch (state.screen) {
     case 'attract':
-      root.innerHTML = renderAttract();
+      html = renderAttract();
       break;
     case 'checkout':
-      root.innerHTML = renderCheckout(now);
+      html = renderCheckout(now);
       break;
     case 'qr':
-      root.innerHTML = renderQr(now);
+      html = renderQr(now);
       break;
     case 'done':
-      root.innerHTML = renderDone();
+      html = renderDone();
       break;
     default:
-      root.innerHTML = renderSelect(now);
+      html = renderSelect(now);
+  }
+  // Nada cambió: no se toca la pantalla (redibujarla hace titilar el cuadro).
+  if (html === lastHtml && root.dataset.screen === state.screen) return;
+  const stepWasOpen = root.dataset.screen === state.screen && Boolean(root.querySelector('.step'));
+  root.innerHTML = html;
+  lastHtml = html;
+  // El cuadro de opciones solo hace su animación de entrada al abrirse.
+  // Si ya estaba abierto (moviste el cursor), queda quieto y el contorno
+  // sigue parpadeando al mismo ritmo, sin reiniciarse.
+  const step = root.querySelector('.step');
+  if (step) {
+    if (stepWasOpen) step.classList.add('stay');
+    step.style.setProperty('--blink-delay', `-${now % FRAME_BLINK_MS}ms`);
   }
   root.dataset.screen = state.screen;
   music.setTrack(game ? 'trepada' : trackFor(state.screen));

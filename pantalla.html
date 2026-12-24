@@ -360,11 +360,10 @@ const DONE_TIMEOUT_MS = 15_000;
 const QR_TIMEOUT_MS = 180_000;
 // Si no se puede confirmar la cancelación en este tiempo, se manda a la caja.
 const QR_CANCEL_WAIT_MS = 30_000;
-// Medios de pago de la pantalla final. Los deshabilitados se muestran como
-// "próximamente" y no se pueden elegir.
+// Medios de pago de la pantalla final: pagar en el mostrador o con QR.
+// Los deshabilitados se muestran como "próximamente" y no se pueden elegir.
 const CHECKOUT_OPTIONS = [
   { id: 'finalizar', name: 'Finalizar pedido', available: true },
-  { id: 'nfc', name: 'Tarjeta NFC', available: false },
   // Se habilita con state.qrReady (servidor con Mercado Pago configurado).
   { id: 'qr', name: 'QR', available: false },
 ];

@@ -463,24 +463,40 @@ function renderControlsHint() {
   return `<div class="controls-hint"><span class="btn b1">1</span> ELEGIR <span class="btn b2">2</span> VOLVER</div>`;
 }
 
+const FRAME_BLINK_MS = 900; // igual que frame-blink en styles.css
+let lastHtml = '';
 function render() {
   if (kioskLocked) return;
   const now = Date.now();
+  let html;
   switch (state.screen) {
     case 'attract':
-      root.innerHTML = renderAttract();
+      html = renderAttract();
       break;
     case 'checkout':
-      root.innerHTML = renderCheckout(now);
+      html = renderCheckout(now);
       break;
     case 'qr':
-      root.innerHTML = renderQr(now);
+      html = renderQr(now);
       break;
     case 'done':
-      root.innerHTML = renderDone();
+      html = renderDone();
       break;
     default:
-      root.innerHTML = renderSelect(now);
+      html = renderSelect(now);
+  }
+  // Nada cambió: no se toca la pantalla (redibujarla hace titilar el cuadro).
+  if (html === lastHtml && root.dataset.screen === state.screen) return;
+  const stepWasOpen = root.dataset.screen === state.screen && Boolean(root.querySelector('.step'));
+  root.innerHTML = html;
+  lastHtml = html;
+  // El cuadro de opciones solo hace su animación de entrada al abrirse.
+  // Si ya estaba abierto (moviste el cursor), queda quieto y el contorno
+  // sigue parpadeando al mismo ritmo, sin reiniciarse.
+  const step = root.querySelector('.step');
+  if (step) {
+    if (stepWasOpen) step.classList.add('stay');
+    step.style.setProperty('--blink-delay', `-${now % FRAME_BLINK_MS}ms`);
   }
   root.dataset.screen = state.screen;
   music.setTrack(game ? 'trepada' : trackFor(state.screen));

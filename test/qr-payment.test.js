@@ -27,7 +27,7 @@ function atCheckout(qrReady = true) {
 }
 
 function atQr() {
-  const s = press(atCheckout(), 'right', 'right', 'confirm');
+  const s = press(atCheckout(), 'right', 'confirm');
   assert.equal(s.screen, 'qr');
   return { ...s, payment: { ...s.payment, ref: 'REF' } };
 }
@@ -36,7 +36,7 @@ const waiting = () => paymentEvent(atQr(), 'REF', { type: 'ready', id: 'ORD1', q
 
 test('QR solo se puede elegir con Mercado Pago configurado', () => {
   assert.equal(optionsFor(atCheckout(false)).find((o) => o.id === 'qr').available, false);
-  assert.equal(press(atCheckout(false), 'right', 'right', 'confirm').screen, 'checkout');
+  assert.equal(press(atCheckout(false), 'right', 'confirm').screen, 'checkout');
   assert.equal(optionsFor(atCheckout()).find((o) => o.id === 'qr').available, true);
 });
 

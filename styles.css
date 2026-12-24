@@ -238,13 +238,15 @@ html, body {
   border: 0.3rem solid var(--c);
   border-radius: 1.2rem;
   box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem var(--cyan), 0 0 3rem var(--c);
-  /* El cuadro queda quieto; solo parpadea el contorno (naranja y celeste). */
-  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) infinite;
+  /* El cuadro queda quieto; solo parpadea el contorno (las dos líneas del marco).
+     El brillo de afuera no cambia, así no parece que el cuadro aparece y desaparece. */
+  animation: pop 0.15s ease-out, frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite;
 }
+.step.stay { animation: frame-blink 0.9s steps(2, jump-none) var(--blink-delay, 0s) infinite; }
 @keyframes frame-blink {
   50% {
     border-color: color-mix(in srgb, var(--c) 35%, #111118);
-    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 1rem var(--c);
+    box-shadow: 0 0 0 0.4rem #000, 0 0 0 0.6rem color-mix(in srgb, var(--cyan) 35%, #000), 0 0 3rem var(--c);
   }
 }
 .step-kicker { font-size: 1.3rem; letter-spacing: 0.2rem; color: var(--cyan); text-transform: uppercase; }
