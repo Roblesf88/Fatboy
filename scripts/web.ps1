@@ -1,6 +1,7 @@
-# Conexion con el kiosco publicado en internet. Lo usan configurar-web.ps1 y
-# web-sync.ps1. Las claves quedan cifradas por Windows en
-# %LOCALAPPDATA%\Fatboy, nunca en la carpeta del kiosco.
+# Conexion de esta sucursal con la tienda online (fatboy.com.ar). Lo usan
+# configurar-web.ps1 y web-sync.ps1. La clave de la sucursal queda cifrada por
+# Windows en %LOCALAPPDATA%\Fatboy, nunca en la carpeta del kiosco. La clave
+# maestra no se guarda en ninguna PC.
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
@@ -12,7 +13,7 @@ function Unprotect-Key([string]$text) { return (New-Object Net.NetworkCredential
 function Save-WebConfig($config) {
   $dir = Split-Path $WebConfigFile -Parent
   if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
-  @{ url = $config.url; key = (Protect-Key $config.key); kiosk = (Protect-Key $config.kiosk) } |
+  @{ url = $config.url; slug = $config.slug; name = $config.name; address = $config.address; key = (Protect-Key $config.key) } |
     ConvertTo-Json | Set-Content -LiteralPath $WebConfigFile -Encoding UTF8
 }
 
@@ -20,14 +21,31 @@ function Get-WebConfig {
   if (-not (Test-Path -LiteralPath $WebConfigFile)) { return $null }
   try {
     $data = Get-Content -LiteralPath $WebConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
-    return @{ url = $data.url; key = (Unprotect-Key $data.key); kiosk = (Unprotect-Key $data.kiosk) }
+    if (-not $data.slug) { return $null }
+    return @{ url = $data.url; slug = $data.slug; name = $data.name; address = $data.address; key = (Unprotect-Key $data.key) }
   } catch { return $null }
 }
 
-# Clave al azar XXXX-XXXX-XXXX, sin letras ni numeros que se confundan.
+# "Rivadavia Centro" -> "rivadavia-centro"
+function Get-Slug([string]$name) {
+  $flat = -join ($name.Normalize([Text.NormalizationForm]::FormD).ToCharArray() |
+    Where-Object { [Globalization.CharUnicodeInfo]::GetUnicodeCategory($_) -ne 'NonSpacingMark' })
+  $slug = ($flat.ToLowerInvariant() -replace '[^a-z0-9]+', '-').Trim('-')
+  return $slug.Substring(0, [Math]::Min(40, $slug.Length)).Trim('-')
+}
+
+# Clave de una sucursal a partir de la maestra. Igual a branchKey en web/orders.js.
+function Get-BranchKey([string]$master, [string]$slug) {
+  $plain = $master.ToUpperInvariant() -replace '[^A-Z0-9]', ''
+  $hmac = New-Object Security.Cryptography.HMACSHA256 (, [Text.Encoding]::ASCII.GetBytes($plain))
+  $hash = $hmac.ComputeHash([Text.Encoding]::UTF8.GetBytes("fatboy:$slug"))
+  return -join ($hash | ForEach-Object { $_.ToString('x2') })
+}
+
+# Clave maestra al azar XXXX-XXXX-XXXX-XXXX, sin letras ni numeros que se confundan.
 function New-WebKey {
   $chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'  # 32: byte % 32 no favorece a ninguno
-  $bytes = New-Object byte[] 12
+  $bytes = New-Object byte[] 16
   $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
   $rng.GetBytes($bytes)
   $rng.Dispose()
@@ -35,15 +53,16 @@ function New-WebKey {
   return $key -replace '(.{4})(?=.)', '$1-'
 }
 
-# Llama a api.php. Devuelve @{ status; bytes; etag }; status 0 = sin conexion.
+# Llama a /api/local. Devuelve @{ status; bytes; etag }; status 0 = sin conexion.
 function Invoke-Web($config, [string]$query, [byte[]]$body, [string]$etag) {
   $res = $null
   try {
-    $req = [Net.HttpWebRequest]::Create("$($config.url)/api.php?$query")
+    $req = [Net.HttpWebRequest]::Create("$($config.url)/api/local?$query")
     $req.Timeout = 20000
     $req.ReadWriteTimeout = 20000
     # Sin seguir redirecciones: la clave solo va a la direccion configurada.
     $req.AllowAutoRedirect = $false
+    $req.Headers.Add('X-Fatboy-Sucursal', $config.slug)
     $req.Headers.Add('X-Fatboy-Clave', $config.key)
     if ($etag) { $req.Headers.Add('If-None-Match', $etag) }
     if ($body) {

@@ -91,7 +91,7 @@ async function pickFolder() {
   }
   const dir = picked.dir;
   const has = async (name) => dir.getFileHandle(name).then(() => true, () => false);
-  if (!(await has('kiosco.html')) && !(await has('kiosco2.html')) && !(await has('kiosco3.html'))) {
+  if (!(await has('kiosco.html')) && !(await has('kiosco2.html'))) {
     ui.message = `En "${dir.name}" no está kiosco.html. Elegí la carpeta del kiosco (la misma del dashboard).`;
     return render();
   }

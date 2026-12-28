@@ -1,6 +1,11 @@
-# Kiosco C para internet: la pagina y api.php. Las claves llegan por variables
-# de entorno (CLAVE_NOTEBOOK y CLAVE_KIOSCO).
-FROM php:8.3-apache
-RUN printf 'post_max_size=20M\nexpose_php=Off\n' > /usr/local/etc/php/conf.d/fatboy.ini \
- && mkdir /var/www/datos && chown www-data:www-data /var/www/datos && chmod 700 /var/www/datos
-COPY index.html api.php /var/www/html/
+# Tienda online. Se construye desde la raíz del repositorio (usa src/).
+FROM node:22-alpine
+ENV NODE_ENV=production TZ=America/Argentina/Buenos_Aires
+WORKDIR /app/web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+COPY src /app/src
+COPY web/*.js web/index.html ./
+COPY package.json /app/
+USER node
+CMD ["node", "server.js"]

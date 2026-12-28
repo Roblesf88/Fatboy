@@ -41,6 +41,7 @@ import {
   SALES_REPORT_MS,
 } from './remote-lock.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
+import { STORE_FILE, nextTime, parseStore, storeIsOpen } from './store-hours.js';
 
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
@@ -86,6 +87,8 @@ const ui = {
   pickup: emptyPickup(), // retiros.json: qué pedido está listo o entregado
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
+  store: parseStore(''), // tienda.json: tienda online abierta hasta…
+  storeError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
   remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, salesUrl }
   auth: storedOwnerAuth(), // alta de esta PC: { place, url, key, master, at }
@@ -551,7 +554,7 @@ function renderFolder() {
       <button class="btn ghost" data-action="pick">ELEGIR OTRA CARPETA</button>`;
   } else {
     body = `
-      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los kioscos lo leen.</p>
+      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los dos kioscos lo leen.</p>
       <button class="btn primary" data-action="pick">ELEGIR CARPETA DEL KIOSCO</button>
       <p class="muted small">Cuando Chrome pregunte, tocá <b>"Ver archivos"</b> y después <b>"Guardar cambios"</b>. Se hace una sola vez.</p>`;
   }
@@ -600,8 +603,7 @@ function renderStatus() {
 function kiosksHtml() {
   const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
   if (!usesStock || !canUseFolder) return '';
-  // El tercer kiosco es opcional: aparece cuando manda su primer dato.
-  return KIOSK_LETTERS.filter((letter) => letter !== 'C' || ui.sales.C).map((letter) => {
+  return KIOSK_LETTERS.filter((letter) => letter !== 'C').map((letter) => {
     const sales = ui.sales[letter];
     if (sales) {
       const when = sales.savedAt ? new Date(sales.savedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '';
@@ -766,7 +768,7 @@ function renderEditor() {
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     ${
       pickupTab
-        ? `<div id="pickup">${renderPickup()}</div>`
+        ? `<div id="store" class="store-bar">${storeHtml()}</div><div id="pickup">${renderPickup()}</div>`
         : sales
         ? renderSales()
         : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
@@ -929,10 +931,51 @@ async function readPickup() {
     ui.liveOrders = orders;
   } catch {}
   try {
+    ui.store = parseStore(await (await (await ui.dir.getFileHandle(STORE_FILE)).getFile()).text());
+  } catch {}
+  try {
     const saved = parsePickupFile(await (await (await ui.dir.getFileHandle(PICKUP_FILE)).getFile()).text());
     // Si mientras se leía se marcó algo acá, vale lo de acá.
     if (saved && changes === ui.pickupChanges) ui.pickup = saved;
   } catch {}
+}
+
+// ---------- tienda online (ver store-hours.js y web/) ----------
+function storeHtml() {
+  const isOpen = storeIsOpen(ui.store);
+  return `
+    <b class="${isOpen ? 'is-open' : ''}">TIENDA ONLINE: ${isOpen ? `ABIERTA hasta las ${esc(hhmm(ui.store.until))}` : 'CERRADA'}</b>
+    ${isOpen ? '' : `<label>Cierra sola a las <input type="time" id="store-closes" value="${esc(ui.store.closes)}" required></label>`}
+    <button class="btn ${isOpen ? '' : 'primary'}" data-action="${isOpen ? 'store-close' : 'store-open'}">${isOpen ? 'CERRAR TIENDA ONLINE' : 'ABRIR TIENDA ONLINE'}</button>
+    <span class="muted small">Pedidos C, pagados desde el celular. Necesita servidor-fatboy.bat abierto y configurar-web.bat hecho.</span>
+    ${ui.storeError ? `<span class="error">${esc(ui.storeError)}</span>` : ''}`;
+}
+
+function renderStoreNow() {
+  const box = root.querySelector('#store');
+  if (!box) return;
+  // No se redibuja si no cambió, para no pisar la hora que se está escribiendo.
+  const key = `${storeIsOpen(ui.store)}|${ui.store.until}|${ui.storeError}`;
+  if (box.dataset.key === key) return;
+  box.dataset.key = key;
+  box.innerHTML = storeHtml();
+}
+
+async function setStore(open) {
+  const closes = root.querySelector('#store-closes')?.value || ui.store.closes;
+  const until = open ? nextTime(closes) : null;
+  if (open && !until) return;
+  const store = { until: until?.toISOString() ?? null, closes };
+  try {
+    const out = await (await ui.dir.getFileHandle(STORE_FILE, { create: true })).createWritable();
+    await out.write(JSON.stringify(store));
+    await out.close();
+    ui.store = store;
+    ui.storeError = '';
+  } catch (err) {
+    ui.storeError = `No se pudo guardar en la carpeta: ${err?.message ?? err}`;
+  }
+  renderStoreNow();
 }
 
 let pickupWriting = Promise.resolve();
@@ -974,6 +1017,8 @@ function pickupCard(order, ready) {
       <button class="order-main" data-action="${ready ? 'pickup-done' : 'pickup-ready'}" data-key="${key}" title="${ready ? 'Marcar como entregado' : 'Marcar como listo para retirar'}">
         <span class="order-num">${esc(order.number)}</span>
         <span class="order-time">${ready ? 'listo' : 'pedido'} ${esc(hhmm(ready ? order.readyAt : order.at))} · ${esc(age)}</span>
+        ${order.paid?.by === 'web' ? `<span class="order-paid">TIENDA ONLINE · PAGADO${order.paid.twice ? ' · PAGÓ 2 VECES: DEVOLVER UNO' : ''}</span>` : ''}
+        ${order.paid?.refunded ? '<span class="order-paid refunded">PAGO DEVUELTO: NO ENTREGAR</span>' : ''}
         ${order.paid?.by === 'qr' ? `<span class="order-paid">PAGADO CON QR${order.paid.method === 'credit_card' ? ' · CRÉDITO' : ''}</span>` : ''}
         <ul class="order-items">${lines}</ul>
         <span class="order-cta">${ready ? 'ENTREGADO ✓' : 'LISTO PARA RETIRAR ▶'}</span>
@@ -981,9 +1026,28 @@ function pickupCard(order, ready) {
       ${
         ready
           ? `<button class="link" data-action="pickup-back" data-key="${key}">↩ volver a espera</button>`
-          : `<button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}">quitar</button>`
+          : `${order.paid?.by === 'web' ? `<button class="link" data-action="pickup-print" data-key="${key}">imprimir comanda</button>` : ''}<button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}">quitar</button>`
       }
     </li>`;
+}
+
+// Los pedidos online no salen de ningún kiosco: la comanda se imprime desde acá.
+function printOrder(key) {
+  const order = pickupBoard(ui.liveOrders, ui.pickup).waiting.find((o) => o.key === key);
+  if (!order) return;
+  const slip = document.createElement('div');
+  slip.id = 'slip';
+  slip.innerHTML = `
+    <p>FATBOY · TIENDA ONLINE</p>
+    <p class="slip-number">${esc(order.number)}</p>
+    <p>${esc(new Date(order.at).toLocaleString('es-AR', { hour12: false }))}</p>
+    <ul>${orderSummary(order).map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+    <p><b>PAGADO</b></p>`;
+  document.body.append(slip);
+  document.body.classList.add('print-slip');
+  window.print(); // espera a que se cierre la ventana de impresión
+  document.body.classList.remove('print-slip');
+  slip.remove();
 }
 
 function renderPickup() {
@@ -1009,6 +1073,7 @@ function renderPickup() {
 }
 
 function renderPickupNow() {
+  renderStoreNow();
   const box = root.querySelector('#pickup');
   if (box) box.innerHTML = renderPickup();
   const count = root.querySelector('.pickup-tab small');
@@ -1057,6 +1122,7 @@ function renderOrdersOnly() {
         <button class="btn ghost" data-action="lock" title="Pide el PIN">🔒 EDITAR MENÚ</button>
       </div>
     </header>
+    <div id="store" class="store-bar">${storeHtml()}</div>
     <div id="pickup">${renderPickup()}</div>`;
 }
 
@@ -1119,6 +1185,12 @@ root.addEventListener('click', (e) => {
       if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
       if (ui.tab === 'pedidos') refreshPickup();
       return;
+    case 'pickup-print':
+      return printOrder(btn.dataset.key);
+    case 'store-open':
+      return setStore(true);
+    case 'store-close':
+      return setStore(false);
     case 'pickup-ready':
       return markPickup(btn.dataset.key, READY);
     case 'pickup-done':
@@ -1310,6 +1382,8 @@ async function authorizeDevice(cfg, pin) {
 }
 
 function showRemoteLock() {
+  // Sucursal bloqueada: tampoco vende online.
+  if (ui.dir && storeIsOpen(ui.store)) setStore(false);
   let layer = document.getElementById('remote-lock');
   const unauthorized = dashUnauthorized();
   if (!unauthorized && !dashLocked()) {

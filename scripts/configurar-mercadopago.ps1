@@ -50,7 +50,7 @@ while (-not $store) {
 
 # ---------- una caja por kiosco ----------
 $pos = @{}
-foreach ($kiosk in 'A', 'B', 'C') {
+foreach ($kiosk in 'A', 'B') {
   # Lleva el numero de sucursal: con varios locales en la misma cuenta no se mezclan.
   $id = "FATBOY$store$kiosk"
   $r = Invoke-Mp $token 'POST' '/v2/pos' @{
@@ -64,7 +64,7 @@ foreach ($kiosk in 'A', 'B', 'C') {
 }
 
 # ---------- prueba: un QR que se cancela enseguida ----------
-foreach ($kiosk in 'A', 'B', 'C') {
+foreach ($kiosk in 'A', 'B') {
   $test = New-MpOrder @{ token = $token } $pos[$kiosk] 100 ([Guid]::NewGuid().ToString())
   if (-not $test.data.type_response.qr_data) { Fail "La prueba del QR del kiosco $kiosk no anduvo. $(Get-MpError $test)" }
   Stop-MpOrder @{ token = $token } $test.data.id | Out-Null
@@ -72,6 +72,6 @@ foreach ($kiosk in 'A', 'B', 'C') {
 
 Save-MpConfig $token $me.data.nickname $pos
 Write-Host ''
-Write-Host '  LISTO. El QR ya se puede usar en los kioscos.' -ForegroundColor Green
+Write-Host '  LISTO. El QR ya se puede usar en los dos kioscos.' -ForegroundColor Green
 Write-Host '  Deja abierto servidor-fatboy.bat: en menos de un minuto aparece la opcion QR.'
 Write-Host '  Antes de abrir al publico, hace una compra real de poco importe para probarlo.'

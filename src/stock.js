@@ -10,6 +10,7 @@
 // stock, cambia `stockSetAt` y la cuenta arranca de cero.
 
 export const SALES_GLOBAL = 'FATBOY_VENTAS';
+// A y B son los kioscos del local; C es la tienda online (web/).
 export const KIOSK_LETTERS = ['A', 'B', 'C'];
 export const salesFile = (letter) => `ventas-${letter}.js`;
 

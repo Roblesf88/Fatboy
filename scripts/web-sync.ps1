@@ -1,8 +1,9 @@
-# Lleva y trae los datos del kiosco C publicado en internet. Lo abre
-# servidor.ps1 en segundo plano y termina cuando se cierra el servidor.
+# Lleva y trae los datos de la tienda online. Lo abre servidor.ps1 en segundo
+# plano y termina cuando se cierra el servidor. Mientras no corre, la tienda
+# muestra esta sucursal como cerrada.
 #
-#   sube: menu-datos.js, ventas-A.js, ventas-B.js  (cuando cambian)
-#   baja: ventas-C.js, pedidos-C-AAAA-MM.json      (este mes y el anterior)
+#   sube: menu-datos.js, ventas-A.js, ventas-B.js, retiros.json, tienda.json
+#   baja: ventas-C.js, pedidos-C-AAAA-MM.json  (pedidos ya pagados)
 
 param([Parameter(Mandatory = $true)][string]$Root, [int]$Parent = 0, [int]$Seconds = 3, [switch]$Once)
 
@@ -10,14 +11,14 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'web.ps1')
 
 $sent = @{}   # nombre -> fecha y tamano de lo ultimo subido
-$menuTag = ''   # version del menu que quedo en internet
+$branch = $false  # ya se mando el nombre de la sucursal
 $etags = @{}  # nombre -> version ya bajada
 $last = ''
 
 function Show([string]$text, [string]$color) {
   if ($text -eq $script:last) { return }
   $script:last = $text
-  Write-Host "  Kiosco web: $text" -ForegroundColor $color
+  Write-Host "  Tienda online: $text" -ForegroundColor $color
 }
 
 function Count-Orders([byte[]]$bytes) {
@@ -26,7 +27,7 @@ function Count-Orders([byte[]]$bytes) {
 
 function Save-File([string]$name, [byte[]]$bytes) {
   $file = Join-Path $Root $name
-  # Si en internet hay menos pedidos que aca (el servidor se reinicio), se
+  # Si en internet hay menos pedidos que aca (se cambio la base de datos), se
   # guarda aparte lo que habia: nunca se pierde el historial.
   if ($name -like 'pedidos-*' -and (Test-Path -LiteralPath $file)) {
     if ((Count-Orders $bytes) -lt (Count-Orders ([IO.File]::ReadAllBytes($file)))) {
@@ -38,13 +39,13 @@ function Save-File([string]$name, [byte[]]$bytes) {
 }
 
 function Sync-Web($config) {
-  # Si el servidor se reinicio vacio, se sube todo de nuevo.
-  if ($sent.Count) {
-    $r = Invoke-Web $config 'f=menu-datos.js' $null $script:menuTag
-    if ($r.status -eq 404) { $sent.Clear(); $etags.Clear() }
-    elseif ($r.status -ne 200 -and $r.status -ne 304) { return $r.status }
+  if (-not $script:branch) {
+    $info = ConvertTo-Json @{ name = $config.name; address = $config.address } -Compress
+    $r = Invoke-Web $config 'f=sucursal.json' ([Text.Encoding]::UTF8.GetBytes($info)) $null
+    if ($r.status -ne 200) { return $r.status }
+    $script:branch = $true
   }
-  foreach ($name in 'menu-datos.js', 'ventas-A.js', 'ventas-B.js') {
+  foreach ($name in 'menu-datos.js', 'ventas-A.js', 'ventas-B.js', 'retiros.json', 'tienda.json') {
     $file = Join-Path $Root $name
     if (-not (Test-Path -LiteralPath $file)) { continue }
     $info = Get-Item -LiteralPath $file
@@ -53,7 +54,6 @@ function Sync-Web($config) {
     $r = Invoke-Web $config "f=$name" ([IO.File]::ReadAllBytes($file)) $null
     if ($r.status -ne 200) { return $r.status }
     $sent[$name] = $stamp
-    if ($name -eq 'menu-datos.js') { $script:menuTag = $r.etag }
   }
   $now = Get-Date -Day 1
   foreach ($name in 'ventas-C.js', "pedidos-C-$($now.ToString('yyyy-MM')).json", "pedidos-C-$($now.AddMonths(-1).ToString('yyyy-MM')).json") {
@@ -72,7 +72,7 @@ while ($true) {
   if ($config) {
     try {
       $status = Sync-Web $config
-      if ($status -eq 200) { Show "conectado con $($config.url)" 'Green' }
+      if ($status -eq 200) { Show "conectada ($($config.name))" 'Green' }
       elseif ($status -eq 0) { Show 'sin conexion con la pagina (se reintenta solo)' 'Red' }
       elseif ($status -eq 401) { Show 'la clave no sirve: abri configurar-web.bat' 'Red' }
       else { Show "la pagina respondio $status (se reintenta solo)" 'Red' }

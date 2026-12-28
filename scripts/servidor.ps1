@@ -166,7 +166,7 @@ else { Write-Host '  QR de Mercado Pago: sin configurar (configurar-mercadopago.
 Write-Host '  Deja esta ventana abierta (se puede minimizar).'
 Write-Host ''
 
-# Kiosco C publicado en internet (opcional, ver configurar-web.bat).
+# Tienda online (opcional, ver configurar-web.bat).
 . (Join-Path $PSScriptRoot 'web.ps1')
 if (Get-WebConfig) {
   $shell = (Get-Process -Id $PID).Path
