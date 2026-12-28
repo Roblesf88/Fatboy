@@ -1,7 +1,8 @@
 // Dashboard de administración del kiosco FATBOY.
 //
-// Abre con doble clic (dashboard.html), pide un PIN y deja editar precios,
-// pausar artículos sin stock, agregar o borrar artículos y cambiar sus fotos.
+// Abre con doble clic (dashboard.html) directo en los pedidos, sin PIN: ahí se
+// marcan o cancelan pedidos y se pausan artículos (con registro de horas, ver
+// pauses.js). Con el PIN se editan precios, stock, fotos y todo lo demás.
 // Cada cambio se guarda solo en `menu-datos.js`, en la carpeta del kiosco, y
 // los dos kioscos lo toman en unos segundos.
 //
@@ -41,10 +42,12 @@ import {
   SALES_REPORT_MS,
 } from './remote-lock.js';
 import { PICKUP_FILE, PICKUP_WINDOW_MS, READY, DELIVERED, REMOVED, emptyPickup, parsePickupFile, serializePickup, setPickupState, pickupBoard, orderSummary, minutesSince } from './pickup.js';
+import { PAUSES_FILE, parsePausesFile, serializePauses, syncPauses, openPause, sortedPauses, pauseDuration } from './pauses.js';
 
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
 const LOCK_AFTER_MS = 5 * 60_000;
+const PIN_IDLE_MS = 60_000; // pantalla del PIN sin usar: vuelve a los pedidos
 const SAVE_DELAY_MS = 700;
 const PHOTO_MAX_PX = 600;
 const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f', '#b44dff', '#2bffb4', '#ff9f2b'];
@@ -61,7 +64,9 @@ const canUseFolder = typeof window.showDirectoryPicker === 'function';
 const ORG_LOGO_SRC = 'assets/organizacion-robles.webp';
 
 const ui = {
-  screen: 'pin', // pin | create-pin | folder | editor | orders (solo pedidos, sin PIN)
+  screen: 'folder', // orders (sin PIN) | pin | create-pin | folder | editor | remote-setup
+  admin: false, // entró con el PIN
+  staffTab: 'pedidos', // pestaña de la pantalla sin PIN: pedidos | productos
   pinDraft: null, // primer ingreso al crear un PIN
   pinError: '',
   tab: 'burgers',
@@ -86,6 +91,8 @@ const ui = {
   pickup: emptyPickup(), // retiros.json: qué pedido está listo o entregado
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
+  pauses: [], // pausas.json: a qué hora se pausó y volvió cada artículo
+  pauseError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
   remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, salesUrl }
   auth: storedOwnerAuth(), // alta de esta PC: { place, url, key, master, at }
@@ -150,18 +157,37 @@ async function submitPin(pin) {
   return unlock();
 }
 
+const homeScreen = () => (ui.admin ? 'editor' : 'orders');
+
+/** Sale de la parte con PIN y vuelve a los pedidos. */
 function lock() {
   if (ui.saveState === 'pending') saveNow();
+  ui.admin = false;
+  ui.pinDraft = null;
+  ui.pinError = '';
+  if (canUseFolder && (!ui.dir || ui.needsPermission)) return connectFolder();
+  ui.screen = 'orders';
+  render();
+}
+
+function askPin() {
+  ui.lastActivity = Date.now();
   ui.screen = storedPin() ? 'pin' : 'create-pin';
   ui.pinDraft = null;
   ui.pinError = '';
   render();
 }
 
-async function unlock() {
+function unlock() {
   ui.lastActivity = Date.now();
+  ui.admin = true;
+  return connectFolder();
+}
+
+/** Abre la carpeta ya elegida (o la pide) y sigue a los pedidos o al editor. */
+async function connectFolder() {
   if (!canUseFolder) {
-    ui.screen = 'editor';
+    ui.screen = homeScreen();
     return render();
   }
   ui.screen = 'folder';
@@ -259,6 +285,7 @@ async function openFolder() {
     ui.screen = 'folder';
     return render();
   }
+  await readPauses();
   try {
     const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
     const data = parseMenuFile(await file.text());
@@ -280,13 +307,15 @@ async function openFolder() {
   } catch {
     // Primera vez: arranca con el menú de fábrica y lo guarda.
     ui.menu = normalizeMenu(MENU, MENU);
-    ui.screen = 'editor';
+    ui.screen = homeScreen();
     render();
     return saveNow();
   }
+  // Lo que ya estaba pausado y no figura en el registro: no se sabe desde cuándo.
+  await updatePauses(null);
   await readSales();
   await readPickup();
-  ui.screen = 'editor';
+  ui.screen = homeScreen();
   render();
 }
 
@@ -314,7 +343,12 @@ function leftText(cat, item) {
 }
 
 setInterval(async () => {
+  if (ui.screen === 'orders' && ui.staffTab === 'productos' && ui.dir) {
+    await readSales();
+    return renderStaffProductsNow();
+  }
   if (ui.screen !== 'editor' || !ui.dir) return;
+  if (ui.tab === 'pausas') return renderPauseLogNow();
   if (ui.tab === 'ventas') {
     const before = ui.orders.length;
     await readOrders();
@@ -371,6 +405,7 @@ function saveNow() {
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
+      await updatePauses(ui.savedAt);
     } catch (err) {
       ui.saveState = 'error';
       ui.saveError = err?.message ?? String(err);
@@ -516,7 +551,7 @@ function render() {
   root.dataset.screen = ui.screen;
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
-  if (ui.screen === 'orders') return renderOrdersOnly();
+  if (ui.screen === 'orders') return renderStaff();
   if (ui.screen === 'remote-setup') return renderRemoteSetup();
   renderEditor();
 }
@@ -525,8 +560,8 @@ function renderPin() {
   const creating = ui.screen === 'create-pin';
   const title = creating ? (ui.pinDraft == null ? 'CREÁ UN PIN' : 'REPETÍ EL PIN') : 'INGRESÁ EL PIN';
   const help = creating
-    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números para que los clientes no puedan entrar.'
-    : 'Dashboard de precios y stock.';
+    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números. Los pedidos y las pausas se usan sin PIN; precios, stock y todo lo demás lo van a pedir.'
+    : 'Para cambiar precios, stock y todo lo demás.';
   root.innerHTML = `
     <section class="center-card">
       <div class="logo">${logoSvg(180)}</div>
@@ -537,6 +572,7 @@ function renderPin() {
         <button class="btn primary" type="submit">${creating ? 'CONTINUAR' : 'ENTRAR'}</button>
       </form>
       ${ui.pinError ? `<p class="error">${esc(ui.pinError)}</p>` : ''}
+      ${storedPin() ? '<button class="btn ghost" data-action="lock">◀ VOLVER A PEDIDOS</button>' : ''}
     </section>`;
   root.querySelector('#pin').focus();
 }
@@ -727,12 +763,14 @@ function renderEditor() {
   root.dataset.screen = 'editor';
   const sales = ui.tab === 'ventas';
   const pickupTab = ui.tab === 'pedidos';
+  const pausesTab = ui.tab === 'pausas';
   const tab = TABS.find((t) => t.id === ui.tab);
-  const items = sales || pickupTab ? [] : list();
+  const items = sales || pickupTab || pausesTab ? [] : list();
   const tabs =
     TABS.map(
       (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
     ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>` +
+    `<button class="tab pauses-tab ${pausesTab ? 'on' : ''}" data-action="tab" data-tab="pausas">Pausas</button>` +
     `<button class="tab pickup-tab ${pickupTab ? 'on' : ''}" data-action="tab" data-tab="pedidos">Pedidos <small>${pickupBoard(ui.liveOrders, ui.pickup).waiting.length || ''}</small></button>`;
   const folder = canUseFolder
     ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
@@ -747,7 +785,7 @@ function renderEditor() {
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
         <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>
-        <button class="btn ghost" data-action="lock">SALIR</button>
+        <button class="btn ghost" data-action="lock" title="Vuelve a los pedidos, sin PIN">SALIR</button>
       </div>
     </header>
     <div class="tools" hidden>
@@ -767,6 +805,8 @@ function renderEditor() {
     ${
       pickupTab
         ? `<div id="pickup">${renderPickup()}</div>`
+        : pausesTab
+        ? `<div id="pause-log">${renderPauseLog(90)}</div>`
         : sales
         ? renderSales()
         : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
@@ -981,8 +1021,9 @@ function pickupCard(order, ready) {
       ${
         ready
           ? `<button class="link" data-action="pickup-back" data-key="${key}">↩ volver a espera</button>`
-          : `<button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}">quitar</button>`
+          : ''
       }
+      <button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}" ${order.paid?.by === 'qr' ? 'data-paid="qr"' : ''}>✕ cancelar pedido</button>
     </li>`;
 }
 
@@ -1008,9 +1049,17 @@ function renderPickup() {
     <p class="muted small foot">Aparecen los pedidos de las últimas 12 horas de los kioscos conectados a la carpeta. Se actualiza solo cada 3 segundos.</p>`;
 }
 
+// Redibuja solo si cambió algo, para no perder un clic justo en ese momento.
+const lastHtml = new WeakMap();
+function setHtml(el, html) {
+  if (lastHtml.get(el) === html) return;
+  lastHtml.set(el, html);
+  el.innerHTML = html;
+}
+
 function renderPickupNow() {
   const box = root.querySelector('#pickup');
-  if (box) box.innerHTML = renderPickup();
+  if (box) setHtml(box, renderPickup());
   const count = root.querySelector('.pickup-tab small');
   if (count) count.textContent = pickupBoard(ui.liveOrders, ui.pickup).waiting.length || '';
 }
@@ -1046,18 +1095,163 @@ setInterval(() => {
   if (ui.dir && (ui.screen === 'orders' || ui.screen === 'editor')) refreshPickup();
 }, PICKUP_POLL_MS);
 
-// Se pasó el tiempo sin usar el dashboard en la pestaña Pedidos: se puede seguir
-// marcando pedidos, pero para editar el menú pide el PIN.
-function renderOrdersOnly() {
+// ---------- pausas (ver pauses.js) ----------
+
+let pausesRead = false;
+async function readPauses() {
+  try {
+    ui.pauses = parsePausesFile(await (await (await ui.dir.getFileHandle(PAUSES_FILE)).getFile()).text()) ?? [];
+    pausesRead = true;
+  } catch (err) {
+    ui.pauses = [];
+    // Todavía no existe: arranca vacío. Con cualquier otro error no se escribe,
+    // para no borrar el registro; se vuelve a intentar en el próximo cambio.
+    pausesRead = err?.name === 'NotFoundError';
+    if (!pausesRead) ui.pauseError = `No se pudo leer el registro de pausas: ${err?.message ?? err}`;
+  }
+}
+
+/** Anota en pausas.json lo que cambió en el menú. `at` null = no se sabe la hora. */
+async function updatePauses(at) {
+  if (!pausesRead) await readPauses();
+  if (!pausesRead) return;
+  const next = syncPauses(ui.pauses, ui.menu, at);
+  if (next === ui.pauses && !ui.pauseError) return;
+  ui.pauses = next;
+  try {
+    const out = await (await ui.dir.getFileHandle(PAUSES_FILE, { create: true })).createWritable();
+    await out.write(serializePauses(next));
+    await out.close();
+    ui.pauseError = '';
+  } catch (err) {
+    ui.pauseError = `No se pudo guardar el registro de pausas: ${err?.message ?? err}`;
+  }
+}
+
+// Pausar sin PIN. Vuelve a leer menu-datos.js y cambia solo eso, así nunca pisa
+// un precio o un stock con datos viejos.
+let staffQueue = Promise.resolve();
+function setPausedByStaff(cat, id, pause) {
+  staffQueue = staffQueue.then(async () => {
+    try {
+      await saving;
+      const data = parseMenuFile(await (await (await ui.dir.getFileHandle(MENU_FILE)).getFile()).text());
+      if (!data) throw new Error('no se puede leer menu-datos.js');
+      const settings = readSettings(data);
+      ui.menu = normalizeMenu(data, MENU);
+      ui.orderReset = settings.orderReset;
+      ui.music = settings.music;
+      const item = ui.menu[cat]?.find((i) => i.id === id);
+      if (item && !isNone(cat, item)) {
+        item.available = !pause;
+        await saveNow();
+      }
+    } catch (err) {
+      ui.saveState = 'error';
+      ui.saveError = err?.message ?? String(err);
+    }
+    if (ui.screen === 'orders') {
+      renderStaffProductsNow();
+      renderStatus();
+    }
+  });
+  return staffQueue;
+}
+
+function whenText(iso) {
+  if (!iso) return 'sin dato';
+  const day = dayKey(iso) === dayKey(new Date()) ? 'hoy' : new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
+  return `${day} ${hhmm(iso)}`;
+}
+
+function renderPauseLog(days) {
+  const limit = Date.now() - days * 24 * 60 * 60_000;
+  const rows = sortedPauses(ui.pauses).filter((p) => p.open || Date.parse(p.to ?? p.from) >= limit);
+  const catName = (cat) => TABS.find((t) => t.id === cat)?.name ?? '';
+  const body = rows
+    .map(
+      (p) => `
+      <tr class="${p.open ? 'open' : ''}">
+        <td>${esc(p.name)}<small>${esc(catName(p.cat))}</small></td>
+        <td>${esc(whenText(p.from))}</td>
+        <td>${p.open ? '<b class="still">sigue pausado</b>' : esc(whenText(p.to))}</td>
+        <td class="r">${esc(pauseDuration(p))}</td>
+      </tr>`,
+    )
+    .join('');
+  return `
+    <section class="pause-log">
+      <h2>REGISTRO DE PAUSAS <small>últimos ${days} días</small></h2>
+      ${ui.pauseError ? `<p class="error">${esc(ui.pauseError)}</p>` : ''}
+      ${
+        rows.length
+          ? `<table class="consolidated"><thead><tr><th>Producto</th><th>Se pausó</th><th>Volvió a la venta</th><th class="r">Tiempo</th></tr></thead><tbody>${body}</tbody></table>`
+          : '<p class="muted">Todavía no se pausó ningún producto.</p>'
+      }
+    </section>`;
+}
+
+function renderPauseLogNow() {
+  const box = root.querySelector('#pause-log');
+  if (box) setHtml(box, renderPauseLog(90));
+}
+
+// ---------- pantalla sin PIN: pedidos y pausar productos ----------
+
+function staffProduct(cat, item) {
+  const paused = item.available === false;
+  const soldOut = !paused && leftFor(cat, item) === 0;
+  const from = paused ? openPause(ui.pauses, cat, item.id)?.from : null;
+  const [state, hint] = paused
+    ? ['PAUSADO', from ? `desde ${whenText(from)} · tocá para volver a vender` : 'tocá para volver a vender']
+    : soldOut
+      ? ['AGOTADO', 'el stock se carga con PIN']
+      : ['EN VENTA', 'tocá para pausar'];
+  return `
+    <button class="staff-item ${paused ? 'off' : soldOut ? 'out' : 'on'}" data-action="staff-pause" data-cat="${cat}" data-id="${esc(item.id)}" data-pause="${paused ? '' : '1'}" ${soldOut ? 'disabled' : ''}>
+      <span class="staff-name">${esc(item.name)}</span>
+      <b>${state}</b>
+      <small>${esc(hint)}</small>
+    </button>`;
+}
+
+function renderStaffProducts() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para pausar productos, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const groups = TABS.map((t) => {
+    const items = ui.menu[t.id].filter((i) => !isNone(t.id, i));
+    return items.length ? `<h2>${t.name}</h2><div class="staff-grid">${items.map((i) => staffProduct(t.id, i)).join('')}</div>` : '';
+  }).join('');
+  return `<section class="staff-products">${groups}</section>${renderPauseLog(7)}`;
+}
+
+function renderStaffProductsNow() {
+  const box = root.querySelector('#staff-products');
+  if (box) setHtml(box, renderStaffProducts());
+}
+
+function renderStaff() {
+  const products = ui.staffTab === 'productos';
+  const waiting = pickupBoard(ui.liveOrders, ui.pickup).waiting.length || '';
   root.innerHTML = `
     <header class="top">
       <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
-      <h1 class="orders-only-title">PEDIDOS</h1>
-      <div class="top-actions">
-        <button class="btn ghost" data-action="lock" title="Pide el PIN">🔒 EDITAR MENÚ</button>
+      <div class="top-actions staff-actions">
+        <button class="btn ghost" data-action="ask-pin" title="Precios, stock, ventas y todo lo demás">🔒 ENTRAR CON PIN</button>
       </div>
     </header>
-    <div id="pickup">${renderPickup()}</div>`;
+    <nav class="tabs">
+      <button class="tab pickup-tab ${products ? '' : 'on'}" data-action="staff-tab" data-tab="pedidos">Pedidos <small>${waiting}</small></button>
+      <button class="tab ${products ? 'on' : ''}" data-action="staff-tab" data-tab="productos">Pausar productos</button>
+    </nav>
+    ${
+      products
+        ? `<div class="bar"><div class="muted small">En el kiosco, un producto pausado aparece agotado.</div><div id="status" class="status"></div></div>
+    <div id="staff-products">${renderStaffProducts()}</div>`
+        : `<div id="pickup">${renderPickup()}</div>`
+    }`;
+  renderStatus();
 }
 
 // ---------- eventos ----------
@@ -1091,6 +1285,16 @@ root.addEventListener('click', (e) => {
       return grantPermission();
     case 'lock':
       return lock();
+    case 'ask-pin':
+      return askPin();
+    case 'staff-tab':
+      ui.staffTab = btn.dataset.tab;
+      render();
+      if (ui.staffTab === 'pedidos') refreshPickup();
+      else readSales().then(renderStaffProductsNow);
+      return;
+    case 'staff-pause':
+      return setPausedByStaff(btn.dataset.cat, btn.dataset.id, btn.dataset.pause === '1');
     case 'remote-setup':
       if (ui.saveState === 'pending') saveNow();
       ui.setupBack = ui.screen;
@@ -1126,7 +1330,7 @@ root.addEventListener('click', (e) => {
     case 'pickup-back':
       return markPickup(btn.dataset.key, null);
     case 'pickup-remove':
-      if (!window.confirm(`¿Quitar el pedido ${btn.dataset.number} de la lista? (por ejemplo, si no se pagó)`)) return;
+      if (!window.confirm(`¿Cancelar el pedido ${btn.dataset.number}? Sale de la lista y de la pantalla de clientes.${btn.dataset.paid ? ' OJO: ya está pagado con QR. La devolución se hace aparte, desde Mercado Pago.' : ''}`)) return;
       return markPickup(btn.dataset.key, REMOVED);
     case 'sales-day':
       return setSalesRange(btn.dataset.day, btn.dataset.day);
@@ -1250,28 +1454,26 @@ root.addEventListener('change', async (e) => {
   scheduleSave();
 });
 
-// Se bloquea solo tras 5 minutos sin uso.
+// Tras 5 minutos sin uso sale de la parte con PIN y vuelve a los pedidos.
 for (const type of ['pointerdown', 'keydown']) {
   window.addEventListener(type, () => (ui.lastActivity = Date.now()), true);
 }
 setInterval(() => {
-  if (ui.screen === 'pin' || ui.screen === 'create-pin' || ui.screen === 'orders') return;
-  if (Date.now() - ui.lastActivity <= LOCK_AFTER_MS) return;
-  // En la pestaña Pedidos se puede seguir marcando sin PIN; para el resto lo pide.
-  if (ui.screen === 'editor' && ui.tab === 'pedidos' && ui.dir) {
-    if (ui.saveState === 'pending') saveNow();
-    ui.screen = 'orders';
-    return render();
-  }
-  lock();
+  if (ui.screen === 'orders' || !storedPin()) return;
+  const idle = Date.now() - ui.lastActivity;
+  if (idle <= (ui.screen === 'pin' ? PIN_IDLE_MS : LOCK_AFTER_MS)) return;
+  // Esperando la carpeta: se queda ahí, pero al conectarla ya no entra al editor.
+  if (ui.screen === 'folder') ui.admin = false;
+  else lock();
 }, 5000);
 
 window.addEventListener('beforeunload', (e) => {
   if (ui.saveState === 'pending' || ui.saveState === 'download') e.preventDefault();
 });
 
-ui.screen = storedPin() ? 'pin' : 'create-pin';
-render();
+// Directo a los pedidos. Solo la primera vez pide crear el PIN.
+if (storedPin()) connectFolder();
+else askPin();
 
 // ---------- bloqueo a distancia y PC autorizada ----------
 // El dueño tilda la sucursal en su planilla de Google y el dashboard se traba
@@ -1321,9 +1523,9 @@ function showRemoteLock() {
     return;
   }
   if (!layer) {
-    // Antes de trabar: guarda lo pendiente y vuelve a pedir el PIN.
+    // Antes de trabar: guarda lo pendiente y sale de la parte con PIN.
     if (ui.saveState === 'pending') saveNow();
-    if (ui.screen !== 'pin' && ui.screen !== 'create-pin') lock();
+    if (ui.admin) lock();
     layer = document.createElement('div');
     layer.id = 'remote-lock';
     document.body.appendChild(layer);
