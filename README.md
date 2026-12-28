@@ -197,7 +197,7 @@ El pedido entra solo en la pestaña **Pedidos** de esa sucursal, con la marca **
 
 1. En la notebook, abrir **`configurar-web.bat`**. Pide el nombre y la dirección de la sucursal y crea la **CLAVE_MAESTRA**. Dejar esa ventana abierta.
 2. En DigitalOcean, abrir la app → **Settings** → **App Spec** → **Edit**. Reemplazar todo por el contenido de [`.do/app.yaml`](.do/app.yaml).
-3. En ese texto, cambiar los dos `PEGAR_ACA`: la clave maestra y el **Access Token de producción** de Mercado Pago (de una aplicación con **Checkout Pro**). **Save**: se publica sola en unos minutos.
+3. Arriba de todo, cambiar los dos `PEGAR_ACA` (sin borrar las comillas): la clave maestra y el **Access Token de producción** de Mercado Pago (de una aplicación con **Checkout Pro**). **Save**: se publica sola en unos minutos.
 4. Volver a la ventana de `configurar-web.bat` y apretar Enter. Tiene que decir **LISTO**.
 
 Las dos claves van solo en DigitalOcean: nunca en el repositorio, en la carpeta ni en un chat.
