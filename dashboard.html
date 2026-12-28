@@ -1358,7 +1358,7 @@ function readSettings(data) {
 //
 // En el dashboard se carga cuántas unidades hay (`stock`) y la hora en que se
 // cargaron (`stockSetAt`). Cada kiosco cuenta lo que vende de ese stock y lo
-// guarda en su propio archivo, `ventas-A.js` o `ventas-B.js`, en la carpeta
+// guarda en su propio archivo, `ventas-A.js`, `ventas-B.js` o `ventas-C.js`, en la carpeta
 // del kiosco. Lo que queda = stock - ventas de todos los kioscos. Al llegar a
 // 0 el artículo aparece agotado solo.
 //
@@ -1366,7 +1366,7 @@ function readSettings(data) {
 // stock, cambia `stockSetAt` y la cuenta arranca de cero.
 
 const SALES_GLOBAL = 'FATBOY_VENTAS';
-const KIOSK_LETTERS = ['A', 'B'];
+const KIOSK_LETTERS = ['A', 'B', 'C'];
 const salesFile = (letter) => `ventas-${letter}.js`;
 
 function stockKey(category, id) {
@@ -2592,7 +2592,7 @@ async function openFolder() {
   render();
 }
 
-// Lee ventas-A.js y ventas-B.js para mostrar cuánto stock queda.
+// Lee las ventas-X.js para mostrar cuánto stock queda.
 async function readSales() {
   if (!ui.dir) return;
   for (const letter of KIOSK_LETTERS) {
@@ -2637,9 +2637,9 @@ setInterval(async () => {
 }, 10_000);
 
 function resetNumbering() {
-  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001.')) return;
+  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001 / C001.')) return;
   ui.orderReset = new Date().toISOString();
-  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001.';
+  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001 / C001.';
   renderEditor();
   if (canUseFolder) saveNow();
   else scheduleSave();
@@ -2853,7 +2853,7 @@ function renderFolder() {
       <button class="btn ghost" data-action="pick">ELEGIR OTRA CARPETA</button>`;
   } else {
     body = `
-      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los dos kioscos lo leen.</p>
+      <p>Elegí la carpeta donde están <b>kiosco.html</b> y <b>kiosco2.html</b>. Ahí se guarda el menú y los kioscos lo leen.</p>
       <button class="btn primary" data-action="pick">ELEGIR CARPETA DEL KIOSCO</button>
       <p class="muted small">Cuando Chrome pregunte, tocá <b>"Ver archivos"</b> y después <b>"Guardar cambios"</b>. Se hace una sola vez.</p>`;
   }
@@ -2902,7 +2902,8 @@ function renderStatus() {
 function kiosksHtml() {
   const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
   if (!usesStock || !canUseFolder) return '';
-  return KIOSK_LETTERS.map((letter) => {
+  // El tercer kiosco es opcional: aparece cuando manda su primer dato.
+  return KIOSK_LETTERS.filter((letter) => letter !== 'C' || ui.sales.C).map((letter) => {
     const sales = ui.sales[letter];
     if (sales) {
       const when = sales.savedAt ? new Date(sales.savedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '';
@@ -3044,7 +3045,7 @@ function renderEditor() {
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
-        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
+        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001 / C001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
         <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>

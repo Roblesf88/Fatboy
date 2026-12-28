@@ -26,8 +26,9 @@ import {
 import { attachInputs, loadP2Buttons, saveP2Buttons, padPlayerSnapshot, padPlayers, P2_INPUTS, DEFAULT_P2_BUTTONS } from './input.js';
 import { pickSharedFolder } from './folder-access.js';
 import { serverFolder } from './http-folder.js';
-import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, readSettings } from './menu-store.js';
-import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, emptySales } from './stock.js';
+import { isWebKiosk, cleanWebKey, loadWebKey, saveWebKey, webFolder } from './web-folder.js';
+import { MENU_FILE, MENU_GLOBAL, normalizeMenu, menuFingerprint, parseMenuFile, readSettings } from './menu-store.js';
+import { SALES_GLOBAL, KIOSK_LETTERS, salesFile, applyStock, recordSale, serializeSales, parseSalesFile, emptySales } from './stock.js';
 import { burgerSvg, logoSvg } from './burger-art.js';
 import {
   HOLD_UP_MS,
@@ -49,7 +50,8 @@ import { LOCK_CHECK_MS, remoteLockActive, storedLockConfig, storeLockConfig, sto
 
 const root = document.getElementById('app');
 
-// Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B.
+// Letra del kiosco para los números de pedido: kiosco.html = A, kiosco2.html = B,
+// kiosco3.html y la página de internet = C.
 // En desarrollo se puede elegir con ?kiosco=B.
 const KIOSK_LETTER = (
   globalThis.FATBOY_KIOSK_LETTER ||
@@ -214,6 +216,13 @@ function renderFighter(active, player) {
 // y este kiosco no puede compartir sus ventas. Se toca con el mouse.
 function renderSetupBanner() {
   if (dirStatus === 'ok') return '';
+  if (isWebKiosk()) {
+    return `
+      <div class="setup-banner">
+        <b>⚠ KIOSCO ${esc(KIOSK_LETTER)} SIN CONEXIÓN</b>
+        <span>Los pedidos se imprimen igual y llegan al dashboard cuando vuelva internet. Se reconecta solo.</span>
+      </div>`;
+  }
   const text =
     dirStatus === 'prompt'
       ? `KIOSCO ${esc(KIOSK_LETTER)}: FALTA DAR PERMISO A LA CARPETA`
@@ -221,7 +230,7 @@ function renderSetupBanner() {
   return `
       <button class="setup-banner" data-setup="${dirStatus === 'prompt' ? 'grant' : 'open'}">
         <b>⚠ ${text}</b>
-        <span>Las ventas y el stock de este kiosco no llegan al dashboard ni al otro kiosco. Hacé clic acá con el mouse para conectarlo.</span>
+        <span>Las ventas y el stock de este kiosco no llegan al dashboard ni a los otros kioscos. Hacé clic acá con el mouse para conectarlo.</span>
       </button>`;
 }
 
@@ -669,7 +678,7 @@ let p2Buttons = loadP2Buttons();
 
 attachInputs(
   (input, player = 1) => {
-    if (kioskLocked || joy) return;
+    if (kioskLocked || joy || webWall) return;
     music.wake();
     if (game) return game.input(input, player);
     if (secret) return secretInput(input);
@@ -892,6 +901,7 @@ function loadScript(src) {
 }
 
 async function reloadMenu() {
+  if (isWebKiosk()) return connectWeb();
   const previous = globalThis[MENU_GLOBAL];
   globalThis[MENU_GLOBAL] = undefined;
   await loadScript(MENU_FILE);
@@ -910,6 +920,103 @@ async function reloadMenu() {
   refreshMenu();
 }
 setInterval(reloadMenu, MENU_REFRESH_MS);
+
+// ---------- kiosco publicado en internet (ver web-folder.js) ----------
+// Tapa la pantalla hasta tener la clave y el menú del local: así nunca se
+// toma un pedido con los precios de fábrica.
+let webWall = isWebKiosk() ? 'connecting' : null; // key | connecting | menu | null
+let webWallError = '';
+let webBusy = false;
+
+function setWebWall(wall, error = '') {
+  if (wall === webWall && error === webWallError && document.getElementById('web-wall')) return;
+  webWall = wall;
+  webWallError = error;
+  document.getElementById('web-wall')?.remove();
+  if (!wall) return;
+  const layer = document.createElement('div');
+  layer.id = 'web-wall';
+  const body = {
+    key: `
+      <p>Escribí la clave del kiosco para activar esta PC.</p>
+      <form><input name="key" autocomplete="off" spellcheck="false" maxlength="20" placeholder="XXXX-XXXX-XXXX" aria-label="Clave del kiosco"><button>ACTIVAR</button></form>`,
+    connecting: '<p>Conectando…</p>',
+    menu: '<p>Falta el menú del local. En la notebook, abrí servidor-fatboy.bat.</p>',
+  }[wall];
+  layer.innerHTML = `
+    ${logoSvg(300)}
+    <h1>KIOSCO ${esc(KIOSK_LETTER)}</h1>
+    ${body}
+    <p class="web-error">${esc(error)}</p>`;
+  layer.querySelector('form')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const key = cleanWebKey(e.target.key.value);
+    if (!key) return;
+    saveWebKey(key);
+    setWebWall('connecting');
+    connectWeb();
+  });
+  document.body.appendChild(layer);
+  layer.querySelector('input')?.focus();
+}
+
+async function readWeb(folder, name) {
+  return (await (await folder.getFileHandle(name)).getFile()).text();
+}
+
+async function webOrdersMissing(folder) {
+  const month = storedMonths().at(-1);
+  if (!month) return false;
+  try {
+    await readWeb(folder, ordersFile(KIOSK_LETTER, month));
+    return false;
+  } catch (err) {
+    if (err?.name === 'NotFoundError') return true;
+    throw err;
+  }
+}
+
+// Baja el menú y las ventas de los otros kioscos. También reconecta después
+// de un corte y manda lo que haya quedado pendiente.
+async function connectWeb() {
+  if (webBusy || webWall === 'key') return;
+  const key = loadWebKey();
+  if (!key) return setWebWall('key');
+  webBusy = true;
+  try {
+    const folder = webFolder(key);
+    const data = parseMenuFile(await readWeb(folder, MENU_FILE));
+    if (data) globalThis[MENU_GLOBAL] = data;
+    baseMenu = savedMenu() ?? baseMenu;
+    music.setSettings(musicSettings);
+    for (const letter of KIOSK_LETTERS.filter((l) => l !== KIOSK_LETTER)) {
+      try {
+        const sales = parseSalesFile(await readWeb(folder, salesFile(letter)));
+        if (sales) otherSales[letter] = { sold: sales.sold };
+      } catch (err) {
+        if (err?.name !== 'NotFoundError') throw err;
+      }
+    }
+    salesDir = folder;
+    const reconnected = dirStatus !== 'ok';
+    // El servidor se reinició vacío: se mandan de nuevo los pedidos.
+    const lost = await webOrdersMissing(folder);
+    dirStatus = 'ok';
+    if (reconnected || lost) writeSales();
+    if (globalThis[MENU_GLOBAL]) setWebWall(null);
+    refreshMenu();
+    if (reconnected && state.screen === 'attract') render();
+  } catch (err) {
+    if (err?.name === 'NotAllowedError') setWebWall('key', 'Esa clave no es correcta.');
+    else if (webWall) setWebWall(err?.name === 'NotFoundError' ? 'menu' : 'connecting', err?.name === 'NotFoundError' ? '' : 'Sin conexión. Se reintenta solo.');
+    else if (dirStatus === 'ok') {
+      dirStatus = 'error';
+      if (state.screen === 'attract') render();
+    }
+  } finally {
+    webBusy = false;
+  }
+}
 
 // ---------- bloqueo a distancia ----------
 // El dueño tilda esta sucursal en su planilla de Google y el kiosco muestra
@@ -1039,7 +1146,10 @@ async function writeOrders(month) {
   let saved = [];
   try {
     saved = parseOrdersFile(await (await (await salesDir.getFileHandle(ordersFile(KIOSK_LETTER, month))).getFile()).text());
-  } catch {}
+  } catch (err) {
+    // Solo si no existe se arranca de cero: con un corte de red no se pisa nada.
+    if (err?.name !== 'NotFoundError') throw err;
+  }
   const seen = new Set();
   const all = [...saved, ...storedOrders(month)].filter((o) => {
     const id = `${o.number}|${o.at}`;
@@ -1084,6 +1194,10 @@ function kioskDb(mode, fn) {
 }
 
 async function connectSavedFolder() {
+  if (isWebKiosk()) {
+    setWebWall(webWall);
+    return connectWeb();
+  }
   // Abierto desde el servidor de la notebook: la carpeta es la del servidor.
   const served = await serverFolder();
   if (served) {
@@ -1310,10 +1424,10 @@ function renderSetup() {
     document.body.appendChild(panel);
   }
   const status = {
-    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas y el stock se comparten con el otro kiosco y el dashboard.`,
+    ok: `Conectado a la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Las ventas y el stock se comparten con los otros kioscos y el dashboard.`,
     prompt: `Chrome necesita permiso para la carpeta <b>${esc(salesDir?.name ?? '')}</b>. Tocá PERMITIR y elegí <b>"Permitir en cada visita"</b>.`,
     error: 'No se pudo escribir en la carpeta. Elegila de nuevo.',
-    none: 'Elegí la carpeta donde están kiosco.html y kiosco2.html (la misma del dashboard).',
+    none: 'Elegí la carpeta donde está kiosco.html (la misma del dashboard).',
   }[dirStatus];
   panel.innerHTML = `
     <div class="setup-card">
@@ -1354,7 +1468,12 @@ window.addEventListener(
     if (e.ctrlKey && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      toggleSetup(!setupOpen);
+      // En internet no hay carpeta para elegir: se cambia la clave.
+      if (!isWebKiosk()) toggleSetup(!setupOpen);
+      else if (webWall === 'key') {
+        setWebWall('connecting');
+        connectWeb();
+      } else setWebWall('key');
     } else if (e.ctrlKey && e.shiftKey && (e.key === 'K' || e.key === 'k')) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -1364,6 +1483,8 @@ window.addEventListener(
       e.preventDefault();
       e.stopImmediatePropagation();
       joystickKey(e);
+    } else if (webWall) {
+      e.stopImmediatePropagation(); // se está escribiendo la clave
     } else if (setupOpen) {
       if (e.key === 'Escape') toggleSetup(false);
       e.stopImmediatePropagation();
@@ -1381,6 +1502,10 @@ document.addEventListener('click', (e) => {
 });
 
 connectSavedFolder();
+// Después de un corte de red se reconecta solo (en internet lo hace connectWeb).
+setInterval(() => {
+  if (dirStatus === 'error' && !isWebKiosk()) connectSavedFolder();
+}, 15_000);
 
 // Para pruebas manuales desde la consola.
 window.__kiosk = { getState: () => state, getSales: () => ownSales, openGame, inGame: () => Boolean(game) };

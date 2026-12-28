@@ -20,6 +20,7 @@ Cada kiosco numera con su letra, de 001 a 999 (después vuelve a 001). El contad
 |---|---|---|
 | `kiosco.html` | `iniciar-kiosco.bat` | A001, A002… |
 | `kiosco2.html` | `iniciar-kiosco2.bat` | B001, B002… |
+| `kiosco3.html` o la [página en internet](#kiosco-c-en-internet-fatboycomar) | `iniciar-kiosco3.bat` | C001, C002… |
 
 **Sonidos arcade** sintetizados en el momento (sin archivos de audio): ficha al arrancar, blip al moverse, notas al elegir y volver, zumbido si algo está agotado, fanfarria al finalizar y "tiempo" al volver solo al inicio. Se silencian agregando `?sonido=0` a la dirección.
 
@@ -116,7 +117,7 @@ Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mous
 Cada cambio **se guarda solo** en `menu-datos.js`, en la carpeta del kiosco. Los dos kioscos vuelven a leer ese archivo cada 10 segundos y aplican el menú nuevo **cuando están en la pantalla de inicio** (nunca en medio de un pedido). No hace falta reiniciarlos.
 
 - **Ventas** (pestaña amarilla): calendario del mes con lo vendido cada día. Al tocar un día (o HOY / AYER / ESTE MES, o un rango Desde/Hasta) muestra el total, la cantidad de pedidos, el promedio, cada kiosco y el **consolidado por artículo** (por ejemplo "20 Bacon Burger · 12 doble · 8 simple"). IMPRIMIR saca el consolidado en papel. Cada kiosco guarda sus pedidos en `pedidos-A-AAAA-MM.json` / `pedidos-B-…` en la carpeta (necesita estar conectado, ver abajo).
-- **REINICIAR NUMERACIÓN**: el próximo pedido de cada kiosco vuelve a salir A001 / B001.
+- **REINICIAR NUMERACIÓN**: el próximo pedido de cada kiosco vuelve a salir A001 / B001 / C001.
 - **COPIAS** → "Descargar copia de seguridad" baja `menu-datos.js`; "Cargar una copia" lo restaura.
 - Al actualizar el kiosco con un ZIP nuevo, copiar `menu-datos.js` a la carpeta nueva (o descomprimir encima): ahí están los precios y fotos.
 - Si un kiosco está en otra PC, tiene que abrir `kiosco2.html` desde la misma carpeta (compartida en red), para leer el mismo `menu-datos.js`.
@@ -179,6 +180,31 @@ El Access Token queda cifrado en `%LOCALAPPDATA%\Fatboy` de esa PC. No va en la 
 - En la pestaña **Pedidos** del dashboard esos pedidos llevan la marca **PAGADO CON QR** (y **CRÉDITO** si se pagó así).
 - Las devoluciones se hacen desde la app de Mercado Pago.
 - **Crédito**: la API de QR de Mercado Pago no documenta una forma de excluir la tarjeta de crédito. La pantalla pide dinero en cuenta o débito, pero no puede impedirlo.
+
+## Kiosco C en internet (fatboy.com.ar)
+
+El tercer kiosco se puede abrir desde una página publicada, sin estar en la red del local. Sus pedidos entran al mismo dashboard en unos segundos.
+
+```
+PC del kiosco C  <->  fatboy.com.ar (web/index.html + web/api.php)  <->  notebook (servidor-fatboy.bat)
+```
+
+- La notebook sube el menú y las ventas de A y B, y baja los pedidos de C (`scripts/web-sync.ps1`). Tiene que estar abierto `servidor-fatboy.bat`.
+- La página es pública, pero **no deja pedir sin la clave del kiosco**. Se escribe una vez por PC y queda guardada (Ctrl+Shift+F para cambiarla).
+- Es para **una sola PC**: dos abiertas a la vez repetirían los números C.
+- Si se corta internet con la página abierta, sigue tomando e imprimiendo pedidos y los manda al volver. Para abrirla hace falta internet.
+- Se paga en la caja: el QR de Mercado Pago no está en este kiosco.
+- El servidor es solo un punto de paso. Si DigitalOcean lo reinicia vacío, la notebook y el kiosco vuelven a subir todo; el historial queda en la carpeta de la notebook.
+
+### Publicarlo (una sola vez)
+
+1. En la notebook, abrir **`configurar-web.bat`**: muestra `CLAVE_NOTEBOOK` y `CLAVE_KIOSCO`.
+2. Abrir [este enlace de DigitalOcean](https://cloud.digitalocean.com/apps/new?repo=https://github.com/Roblesf88/Fatboy/tree/claude/project-thread-aq3sec), cargar las dos claves y crear la app (`.do/deploy.template.yaml`, el plan más chico, una sola instancia).
+3. En la app: **Networking → Domains → Add domain** → `fatboy.com.ar` → **We manage your domain**.
+4. En [NIC Argentina](https://nic.ar): el dominio → **Delegar** → `ns1.digitalocean.com`, `ns2.digitalocean.com`, `ns3.digitalocean.com` → **Ejecutar cambios**.
+5. Cuando la página abra, apretar Enter en la ventana del paso 1 y reiniciar `servidor-fatboy.bat`.
+
+Para actualizar la página después de un cambio: en la app de DigitalOcean, **Actions → Force rebuild and deploy**.
 
 ## Bloqueo a distancia, ventas del mes y PC autorizada (para el dueño)
 
@@ -254,6 +280,7 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `src/qr-pay.js`: pago con QR del lado del kiosco (dibuja el QR, consulta el pago, guarda los pendientes). Testeado.
 - `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial, con `scripts/ubicacion.ps1` para la dirección de la sucursal.
 - `src/vendor/qrcode.js`: generador de QR ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), licencia MIT).
+- `src/web-folder.js`, `web/` y `scripts/web*.ps1`: el kiosco C en internet y su conexión con la notebook.
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
 - `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).

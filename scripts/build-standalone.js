@@ -1,7 +1,8 @@
 // Genera `kiosco.html` y `kiosco2.html`: el kiosco entero en un solo archivo
 // (estilos, código y tipografía adentro) que se abre con doble clic, sin
 // instalar nada. Cada archivo numera sus pedidos con su letra:
-// kiosco.html -> A001, A002…   kiosco2.html -> B001, B002…
+// kiosco.html -> A001…   kiosco2.html -> B001…   kiosco3.html -> C001…
+// `web/index.html` es el kiosco C para publicar en internet.
 // También genera `dashboard.html` (precios, stock, fotos y pedidos) y
 // `pantalla.html` (pantalla de clientes: en espera / para retirar) de la misma forma.
 //
@@ -17,10 +18,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const KIOSKS = [
   { file: 'kiosco.html', letter: 'A' },
   { file: 'kiosco2.html', letter: 'B' },
+  { file: 'kiosco3.html', letter: 'C' },
 ];
+// Kiosco publicado en internet: el mismo, pero guarda a través de web/api.php.
+export const WEB_KIOSK = { file: 'web/index.html', letter: 'C' };
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
-const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/folder-access.js', 'src/http-folder.js', 'src/secret.js', 'src/game.js', 'src/vendor/qrcode.js', 'src/qr-pay.js', 'src/app.js'];
+const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/folder-access.js', 'src/http-folder.js', 'src/web-folder.js', 'src/secret.js', 'src/game.js', 'src/vendor/qrcode.js', 'src/qr-pay.js', 'src/app.js'];
 const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/folder-access.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
 const SCREEN_MODULES = ['src/menu.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/folder-access.js', 'src/http-folder.js', 'src/pantalla.js'];
@@ -51,14 +55,16 @@ function inline({ template, stylesheet, entry, modules, preamble }) {
   return html.replace('<html lang="es">', '<html lang="es">\n  <!-- ARCHIVO GENERADO por scripts/build-standalone.js. No editar a mano. -->');
 }
 
-export function buildStandalone(letter = 'A') {
-  return inline({
+export function buildStandalone(letter = 'A', { web = false } = {}) {
+  const html = inline({
     template: 'index.html',
     stylesheet: 'styles.css',
     entry: 'src/app.js',
     modules: MODULES,
-    preamble: `window.FATBOY_KIOSK_LETTER = ${JSON.stringify(letter)};\n`,
+    preamble: `window.FATBOY_KIOSK_LETTER = ${JSON.stringify(letter)};\n${web ? 'window.FATBOY_WEB = true;\n' : ''}`,
   });
+  // En internet el menú se pide con clave, no es un archivo suelto.
+  return web ? html.replace('<script src="menu-datos.js"></script>', '') : html;
 }
 
 export function buildDashboard() {
@@ -86,6 +92,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     writeFileSync(join(ROOT, file), buildStandalone(letter));
     console.log(`Listo: ${file} (pedidos ${letter}001…)`);
   }
+  writeFileSync(join(ROOT, WEB_KIOSK.file), buildStandalone(WEB_KIOSK.letter, { web: true }));
+  console.log(`Listo: ${WEB_KIOSK.file} (para publicar en internet)`);
   writeFileSync(join(ROOT, DASHBOARD_FILE), buildDashboard());
   console.log(`Listo: ${DASHBOARD_FILE}`);
   writeFileSync(join(ROOT, SCREEN_FILE), buildScreen());
