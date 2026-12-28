@@ -53,7 +53,7 @@ $text = if ($r.bytes) { [Text.Encoding]::UTF8.GetString($r.bytes) } else { '' }
 if ($r.status -eq 200 -and $text -eq "fatboy $slug") {
   Write-Host "  LISTO. $name quedo conectada con la tienda." -ForegroundColor Green
   Write-Host '  1. Cerra y volve a abrir servidor-fatboy.bat, y dejalo abierto.'
-  Write-Host '  2. En el dashboard, pestana Pedidos, toca ABRIR TIENDA ONLINE.'
+  Write-Host '  2. En el dashboard, entra con el PIN, pestana Pedidos, toca ABRIR TIENDA ONLINE.'
   exit 0
 }
 $why = "$site respondio $($r.status): la tienda todavia no esta publicada ahi."

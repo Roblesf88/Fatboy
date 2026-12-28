@@ -14,7 +14,7 @@ import { CATEGORIES, normalizeMenu, parseMenuFile, readSettings } from '../src/m
 import { applyStock, parseSalesFile, serializeSales } from '../src/stock.js';
 import { makeOrderRecord, monthKey, serializeOrders } from '../src/sales.js';
 import { nextOrderCounter, formatOrderNumber } from '../src/kiosk.js';
-import { orderKey, orderSummary, parsePickupFile, READY, DELIVERED } from '../src/pickup.js';
+import { orderKey, orderSummary, parsePickupFile, READY, DELIVERED, REMOVED } from '../src/pickup.js';
 import { WEB_LETTER, PAY_WINDOW_MS, validBranchKey, validSlug, isOpen, sellableMenu, checkCart, webSalesSince, paymentMatches } from './orders.js';
 import { createPreference, findPayments, getPayment, tokenFor } from './mercadopago.js';
 import { createDb } from './db.js';
@@ -218,7 +218,7 @@ async function showOrder(res, token) {
   let status = order.status;
   if (status === 'paid') {
     const state = parsePickupFile(order.pickup ?? '')?.status[orderKey(order.record)]?.state;
-    status = order.record.paid.refunded ? 'refunded' : state === READY ? 'ready' : state === DELIVERED ? 'delivered' : 'paid';
+    status = order.record.paid.refunded ? 'refunded' : state === READY ? 'ready' : state === DELIVERED ? 'delivered' : state === REMOVED ? 'cancelled' : 'paid';
   } else if (status === 'pending' && age > PAY_WINDOW_MS) status = 'expired';
   send(res, 200, {
     status,

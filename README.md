@@ -101,7 +101,14 @@ chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 
 
 Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mouse y teclado.
 
-1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Después lo pide siempre, y se bloquea solo a los 5 minutos sin uso.
+**Sin PIN** abre directo en la pantalla del personal, con dos pestañas:
+
+- **Pedidos**: marcar, devolver a espera o cancelar los pedidos (ver [Pedidos en espera y para retirar](#pedidos-en-espera-y-para-retirar)).
+- **Pausar productos**: un clic pausa y otro vuelve a vender. Abajo queda el **registro de pausas** con la hora en que se pausó y la hora en que volvió (últimos 7 días; con PIN, en la pestaña **Pausas**, 90 días). Se guarda en `pausas.json`. Un producto **AGOTADO** por stock no se puede reactivar acá: el stock se carga con PIN.
+
+**Con PIN** (botón 🔒 ENTRAR CON PIN) se cambia todo lo demás: precios, stock, fotos, artículos, ventas y ajustes.
+
+1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Con SALIR, o a los 5 minutos sin uso, vuelve a la pantalla sin PIN.
 2. **Carpeta del kiosco**: la primera vez pide elegir la carpeta donde están `kiosco.html` y `kiosco2.html`. Chrome pregunta dos veces: **Ver archivos** y **Guardar cambios**. Si ofrece **Permitir en cada visita**, elegirlo.
    Conviene que sea una carpeta propia, por ejemplo `C:\FATBOY` o `Escritorio\FATBOY`: Chrome no deja elegir el Escritorio o Descargas sueltos.
 3. **Editar**: pestañas Burgers / Acompañamientos / Salsas / Bebidas / Extras. En cada artículo:
@@ -140,9 +147,9 @@ Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas
 - **EN ESPERA**: cada pedido que sale de los kioscos aparece acá, del más viejo al más nuevo, con la hora, hace cuánto se hizo y qué lleva. Pasados 15 minutos la hora se pone en rojo. Suena un "ding" cuando entra uno nuevo.
 - **Clic en el pedido** cuando está listo → pasa a **PARA RETIRAR** y aparece en la pantalla de clientes.
 - En PARA RETIRAR, **clic** cuando el cliente lo retiró (**ENTREGADO**) y sale de la pantalla. Si nadie lo marca, sale solo a los 30 minutos. "↩ volver a espera" deshace un clic equivocado.
-- "quitar" saca un pedido de la lista sin pasar por la pantalla (por ejemplo, si no se pagó).
+- "✕ cancelar pedido" lo saca de la lista y de la pantalla, esté en espera o para retirar (por ejemplo, si no se pagó). En Ventas sigue contando, y si se pagó con QR la devolución se hace desde Mercado Pago.
 - La pestaña muestra cuántos hay en espera. Se actualiza sola cada 3 segundos.
-- Si pasan 5 minutos sin tocar nada **estando en Pedidos**, no se bloquea: queda una vista de **solo pedidos** para seguir marcando. Para editar el menú pide el PIN (botón 🔒 EDITAR MENÚ).
+- Se usa **sin PIN**: es lo primero que muestra el dashboard al abrirlo.
 
 Se ven los pedidos de las últimas 12 horas de los kioscos **conectados a la carpeta** (ver "Stock compartido"). Lo que se marca queda en `retiros.json`, en la carpeta del kiosco.
 
@@ -200,7 +207,7 @@ Las dos claves van solo en DigitalOcean: nunca en el repositorio, en la carpeta 
 ### Uso diario
 
 - Dejar abierto `servidor-fatboy.bat`.
-- En el dashboard, pestaña **Pedidos**: elegir la hora de cierre y tocar **ABRIR TIENDA ONLINE**. Se cierra sola a esa hora.
+- En el dashboard, **ENTRAR CON PIN** → pestaña **Pedidos**: elegir la hora de cierre y tocar **ABRIR TIENDA ONLINE**. Se cierra sola a esa hora.
 - Si la notebook se apaga o se queda sin internet, en un minuto y medio la sucursal aparece **CERRADA** y no se puede comprar ahí. Lo que ya se pagó baja al volver.
 
 ### Cómo se comporta
@@ -286,6 +293,7 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial, con `scripts/ubicacion.ps1` para la dirección de la sucursal.
 - `src/vendor/qrcode.js`: generador de QR ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), licencia MIT).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
+- `src/pauses.js`: registro de pausas y `pausas.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
 - `web/`: el servidor de la tienda online (Node y PostgreSQL). `web/orders.js`: precios, stock, claves y validación del pago. Testeado.
 - `src/tienda.js` + `tienda.css`: la página para el celular. Se compila en `web/index.html`.

@@ -182,6 +182,7 @@ const STATUS = {
   delivered: ['ENTREGADO', '¡Gracias! Que lo disfrutes.'],
   expired: ['NO SE COMPLETÓ EL PAGO', 'No te cobramos nada por este pedido. Podés hacerlo de nuevo.'],
   failed: ['NO SE COMPLETÓ EL PAGO', 'No te cobramos nada por este pedido. Podés hacerlo de nuevo.'],
+  cancelled: ['PEDIDO CANCELADO', 'El local canceló este pedido. Mostrá esta pantalla en el mostrador para que te devuelvan el pago.'],
   refunded: ['PAGO DEVUELTO', 'Mercado Pago te devolvió el dinero de este pedido.'],
 };
 
