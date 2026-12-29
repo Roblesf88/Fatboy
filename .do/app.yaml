@@ -1,0 +1,24 @@
+{
+"name": "fatboy-kiosco",
+"region": "atl",
+"envs": [
+{"key": "CLAVE_MAESTRA", "type": "SECRET", "scope": "RUN_TIME", "value": "PEGAR_ACA"},
+{"key": "MP_ACCESS_TOKEN", "type": "SECRET", "scope": "RUN_TIME", "value": "PEGAR_ACA"}
+],
+"domains": [{"domain": "fatboy.com.ar", "type": "PRIMARY", "zone": "fatboy.com.ar"}],
+"databases": [{"name": "base", "engine": "PG", "version": "16", "production": false}],
+"services": [{
+"name": "web",
+"git": {"repo_clone_url": "https://github.com/roblesf88/fatboy.git", "branch": "claude/project-thread-aq3sec"},
+"source_dir": "/",
+"dockerfile_path": "web/Dockerfile",
+"http_port": 8080,
+"instance_count": 1,
+"instance_size_slug": "apps-s-1vcpu-0.5gb",
+"health_check": {"http_path": "/salud"},
+"envs": [
+{"key": "DATABASE_URL", "scope": "RUN_TIME", "value": "${base.DATABASE_URL}"},
+{"key": "DATABASE_CA", "scope": "RUN_TIME", "value": "${base.CA_CERT}"}
+]
+}]
+}

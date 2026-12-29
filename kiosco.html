@@ -1853,7 +1853,7 @@ function readSettings(data) {
 //
 // En el dashboard se carga cuántas unidades hay (`stock`) y la hora en que se
 // cargaron (`stockSetAt`). Cada kiosco cuenta lo que vende de ese stock y lo
-// guarda en su propio archivo, `ventas-A.js` o `ventas-B.js`, en la carpeta
+// guarda en su propio archivo, `ventas-A.js`, `ventas-B.js` o `ventas-C.js`, en la carpeta
 // del kiosco. Lo que queda = stock - ventas de todos los kioscos. Al llegar a
 // 0 el artículo aparece agotado solo.
 //
@@ -1861,7 +1861,8 @@ function readSettings(data) {
 // stock, cambia `stockSetAt` y la cuenta arranca de cero.
 
 const SALES_GLOBAL = 'FATBOY_VENTAS';
-const KIOSK_LETTERS = ['A', 'B'];
+// A y B son los kioscos del local; C es la tienda online (web/).
+const KIOSK_LETTERS = ['A', 'B', 'C'];
 const salesFile = (letter) => `ventas-${letter}.js`;
 
 function stockKey(category, id) {
@@ -7498,7 +7499,10 @@ async function writeOrders(month) {
   let saved = [];
   try {
     saved = parseOrdersFile(await (await (await salesDir.getFileHandle(ordersFile(KIOSK_LETTER, month))).getFile()).text());
-  } catch {}
+  } catch (err) {
+    // Solo si no existe se arranca de cero: con un corte de red no se pisa nada.
+    if (err?.name !== 'NotFoundError') throw err;
+  }
   const seen = new Set();
   const all = [...saved, ...storedOrders(month)].filter((o) => {
     const id = `${o.number}|${o.at}`;
@@ -7840,6 +7844,10 @@ document.addEventListener('click', (e) => {
 });
 
 connectSavedFolder();
+// Después de un corte de red se reconecta solo.
+setInterval(() => {
+  if (dirStatus === 'error') connectSavedFolder();
+}, 15_000);
 
 // Para pruebas manuales desde la consola.
 window.__kiosk = { getState: () => state, getSales: () => ownSales, openGame, inGame: () => Boolean(game) };

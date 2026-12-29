@@ -1039,7 +1039,10 @@ async function writeOrders(month) {
   let saved = [];
   try {
     saved = parseOrdersFile(await (await (await salesDir.getFileHandle(ordersFile(KIOSK_LETTER, month))).getFile()).text());
-  } catch {}
+  } catch (err) {
+    // Solo si no existe se arranca de cero: con un corte de red no se pisa nada.
+    if (err?.name !== 'NotFoundError') throw err;
+  }
   const seen = new Set();
   const all = [...saved, ...storedOrders(month)].filter((o) => {
     const id = `${o.number}|${o.at}`;
@@ -1381,6 +1384,10 @@ document.addEventListener('click', (e) => {
 });
 
 connectSavedFolder();
+// Después de un corte de red se reconecta solo.
+setInterval(() => {
+  if (dirStatus === 'error') connectSavedFolder();
+}, 15_000);
 
 // Para pruebas manuales desde la consola.
 window.__kiosk = { getState: () => state, getSales: () => ownSales, openGame, inGame: () => Boolean(game) };

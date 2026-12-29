@@ -101,7 +101,14 @@ chrome --kiosk --noerrdialogs --disable-pinch --overscroll-history-navigation=0 
 
 Doble clic en **`abrir-dashboard.bat`** (o en `dashboard.html`). Se usa con mouse y teclado.
 
-1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Después lo pide siempre, y se bloquea solo a los 5 minutos sin uso.
+**Sin PIN** abre directo en la pantalla del personal, con dos pestañas:
+
+- **Pedidos**: marcar, devolver a espera o cancelar los pedidos (ver [Pedidos en espera y para retirar](#pedidos-en-espera-y-para-retirar)).
+- **Pausar productos**: un clic pausa y otro vuelve a vender. Abajo queda el **registro de pausas** con la hora en que se pausó y la hora en que volvió (últimos 7 días; con PIN, en la pestaña **Pausas**, 90 días). Se guarda en `pausas.json`. Un producto **AGOTADO** por stock no se puede reactivar acá: el stock se carga con PIN.
+
+**Con PIN** (botón 🔒 ENTRAR CON PIN) se cambia todo lo demás: precios, stock, fotos, artículos, ventas y ajustes.
+
+1. **PIN**: la primera vez pide crear un PIN de 4 a 8 números. Con SALIR, o a los 5 minutos sin uso, vuelve a la pantalla sin PIN.
 2. **Carpeta del kiosco**: la primera vez pide elegir la carpeta donde están `kiosco.html` y `kiosco2.html`. Chrome pregunta dos veces: **Ver archivos** y **Guardar cambios**. Si ofrece **Permitir en cada visita**, elegirlo.
    Conviene que sea una carpeta propia, por ejemplo `C:\FATBOY` o `Escritorio\FATBOY`: Chrome no deja elegir el Escritorio o Descargas sueltos.
 3. **Editar**: pestañas Burgers / Acompañamientos / Salsas / Bebidas / Extras. En cada artículo:
@@ -140,9 +147,9 @@ Sin ese permiso el kiosco funciona igual, pero solo descuenta sus propias ventas
 - **EN ESPERA**: cada pedido que sale de los kioscos aparece acá, del más viejo al más nuevo, con la hora, hace cuánto se hizo y qué lleva. Pasados 15 minutos la hora se pone en rojo. Suena un "ding" cuando entra uno nuevo.
 - **Clic en el pedido** cuando está listo → pasa a **PARA RETIRAR** y aparece en la pantalla de clientes.
 - En PARA RETIRAR, **clic** cuando el cliente lo retiró (**ENTREGADO**) y sale de la pantalla. Si nadie lo marca, sale solo a los 30 minutos. "↩ volver a espera" deshace un clic equivocado.
-- "quitar" saca un pedido de la lista sin pasar por la pantalla (por ejemplo, si no se pagó).
+- "✕ cancelar pedido" lo saca de la lista y de la pantalla, esté en espera o para retirar (por ejemplo, si no se pagó). En Ventas sigue contando, y si se pagó con QR la devolución se hace desde Mercado Pago.
 - La pestaña muestra cuántos hay en espera. Se actualiza sola cada 3 segundos.
-- Si pasan 5 minutos sin tocar nada **estando en Pedidos**, no se bloquea: queda una vista de **solo pedidos** para seguir marcando. Para editar el menú pide el PIN (botón 🔒 EDITAR MENÚ).
+- Se usa **sin PIN**: es lo primero que muestra el dashboard al abrirlo.
 
 Se ven los pedidos de las últimas 12 horas de los kioscos **conectados a la carpeta** (ver "Stock compartido"). Lo que se marca queda en `retiros.json`, en la carpeta del kiosco.
 
@@ -179,6 +186,37 @@ El Access Token queda cifrado en `%LOCALAPPDATA%\Fatboy` de esa PC. No va en la 
 - En la pestaña **Pedidos** del dashboard esos pedidos llevan la marca **PAGADO CON QR** (y **CRÉDITO** si se pagó así).
 - Las devoluciones se hacen desde la app de Mercado Pago.
 - **Crédito**: la API de QR de Mercado Pago no documenta una forma de excluir la tarjeta de crédito. La pantalla pide dinero en cuenta o débito, pero no puede impedirlo.
+
+## Tienda online: fatboy.com.ar
+
+Cualquier persona entra desde su celular, elige la sucursal, arma el pedido, paga con Mercado Pago y le queda el **número para retirar (C001, C002…)** en la pantalla. Cuando el dashboard lo marca listo, el celular muestra **¡LISTO PARA RETIRAR!**.
+
+El pedido entra solo en la pestaña **Pedidos** de esa sucursal, con la marca **TIENDA ONLINE · PAGADO**. También descuenta stock, suma en Ventas y sale en la pantalla de clientes. La comanda se imprime con **imprimir comanda** en la tarjeta del pedido.
+
+### Una sola vez: publicarla
+
+1. En la notebook, abrir **`configurar-web.bat`**. Pide el nombre y la dirección de la sucursal y crea la **CLAVE_MAESTRA**. Dejar esa ventana abierta.
+2. En DigitalOcean, abrir la app → **Settings** → **App Spec** → **Edit**. Reemplazar todo por el contenido de [`.do/app.yaml`](.do/app.yaml).
+3. Arriba de todo, cambiar los dos `PEGAR_ACA` (sin borrar las comillas): la clave maestra y el **Access Token de producción** de Mercado Pago (de una aplicación con **Checkout Pro**). **Save**: se publica sola en unos minutos.
+4. Volver a la ventana de `configurar-web.bat` y apretar Enter. Tiene que decir **LISTO**.
+
+Las dos claves van solo en DigitalOcean: nunca en el repositorio, en la carpeta ni en un chat.
+
+**Otra sucursal:** abrir `configurar-web.bat` en su notebook, con otro nombre y **la misma clave maestra**. Todas cobran en la misma cuenta. Para que una cobre en otra, agregar en DigitalOcean `MP_ACCESS_TOKEN_NOMBRE` (el nombre en mayúsculas, con `_` en lugar de espacios).
+
+### Uso diario
+
+- Dejar abierto `servidor-fatboy.bat`.
+- En el dashboard, pestaña **Pedidos** (no pide PIN): elegir la hora de cierre y tocar **ABRIR TIENDA ONLINE**. Se cierra sola a esa hora.
+- Si la notebook se apaga o se queda sin internet, en un minuto y medio la sucursal aparece **CERRADA** y no se puede comprar ahí. Lo que ya se pagó baja al volver.
+
+### Cómo se comporta
+
+- El servidor calcula el precio. El número sale solo cuando Mercado Pago confirma el pago aprobado y por el total exacto.
+- Lo que está en **99999**, pausado o sin stock no se puede comprar.
+- El cliente tiene **15 minutos** para pagar; mientras tanto se le reserva el stock.
+- No se ofrece tarjeta de crédito ni efectivo (Rapipago y similares). Para aceptar crédito: `MP_CREDITO` = `si` en DigitalOcean.
+- Las devoluciones se hacen desde la app de Mercado Pago. Si alguien paga dos veces, el pedido lo avisa.
 
 ## Bloqueo a distancia, ventas del mes y PC autorizada (para el dueño)
 
@@ -255,7 +293,11 @@ Los precios que todavía no tenemos están en **99999**, para cargarlos desde el
 - `scripts/mercadopago.ps1`: la conexión con Mercado Pago, dentro del servidor de la notebook. `scripts/configurar-mercadopago.ps1`: la configuración inicial, con `scripts/ubicacion.ps1` para la dirección de la sucursal.
 - `src/vendor/qrcode.js`: generador de QR ([qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator), licencia MIT).
 - `src/pickup.js`: estado de los pedidos (en espera / listo / entregado) y `retiros.json`. Testeado.
+- `src/pauses.js`: registro de pausas y `pausas.json`. Testeado.
 - `src/pantalla.js` + `pantalla.css`: la pantalla de clientes (`pantalla.dev.html` en desarrollo).
+- `web/`: el servidor de la tienda online (Node y PostgreSQL). `web/orders.js`: precios, stock, claves y validación del pago. Testeado.
+- `src/tienda.js` + `tienda.css`: la página para el celular. Se compila en `web/index.html`.
+- `scripts/web-sync.ps1`: lleva menú y stock, y trae los pedidos C. Lo abre `servidor-fatboy.bat`.
 - `src/burger-art.js`: ilustraciones SVG de las burgers y el logo (`assets/logo-fatboy.webp`, el logo oficial recortado en círculo).
 - `styles.css`: estética (neón rosa / celeste, colores del mural, HUD arcade).
 - Tipografía: [Anton](https://github.com/googlefonts/AntonFont) (SIL Open Font License, en `assets/fonts`).

@@ -91,7 +91,7 @@ img.logo { height: auto; border-radius: 50%; }
 
 .tabs { display: flex; gap: 8px; margin-top: 20px; }
 .tab {
-  font-family: var(--font-display); font-size: 1.3rem; letter-spacing: 0.05em; padding: 10px 20px;
+  font-family: var(--font-display); font-size: 1.15rem; letter-spacing: 0.04em; padding: 10px 14px;
   background: var(--panel); color: var(--muted); border: 2px solid var(--line); border-radius: 10px 10px 0 0; cursor: pointer;
 }
 .tab small { font-family: var(--font-body); font-size: 0.8rem; opacity: 0.7; }
@@ -258,6 +258,11 @@ img.logo { height: auto; border-radius: 50%; }
 .order-main:hover { border-color: var(--green); box-shadow: 0 0 14px rgba(95, 211, 74, 0.35); }
 .order-num { font-family: var(--font-display); font-size: 2.6rem; line-height: 1; letter-spacing: 0.04em; color: var(--cyan); }
 .order-time { font-size: 0.8rem; color: var(--muted); }
+.store-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 12px; padding: 12px 16px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; }
+.store-bar b { color: var(--red); }
+.store-bar b.is-open { color: var(--green); }
+.store-bar input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); color-scheme: dark; }
+.order-paid.refunded { background: var(--red); color: #fff; }
 .order-paid { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--green); color: var(--bg); }
 .order.late .order-time { color: var(--red); font-weight: 700; }
 .order-items { margin: 0; padding-left: 18px; font-size: 0.85rem; line-height: 1.35; }
@@ -267,7 +272,29 @@ img.logo { height: auto; border-radius: 50%; }
 .order.is-ready .order-cta { background: var(--cyan); }
 .link.danger { color: var(--muted); }
 .link.danger:hover { color: var(--red); }
-.orders-only-title { font-size: 2.4rem; color: var(--green); margin-left: auto; }
+.staff-actions { margin-left: auto; }
+
+/* ---------- pausar productos (sin PIN) y registro ---------- */
+.staff-products h2 { font-size: 1.5rem; color: var(--cyan); margin: 18px 0 10px; }
+.staff-products h2:first-child { margin-top: 0; }
+.staff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.staff-item {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; cursor: pointer;
+  border-radius: 12px; border: 2px solid var(--line); background: var(--panel-2); color: var(--ink); font: inherit;
+}
+.staff-item .staff-name { font-weight: 700; }
+.staff-item b { margin-top: auto; font-family: var(--font-display); font-weight: 400; font-size: 1.3rem; letter-spacing: 0.05em; color: var(--green); }
+.staff-item small { color: var(--muted); }
+.staff-item.on:hover { border-color: var(--yellow); }
+.staff-item.off { background: var(--yellow); border-color: var(--yellow); color: var(--bg); }
+.staff-item.off b, .staff-item.off small { color: var(--bg); }
+.staff-item.out { cursor: default; opacity: 0.75; }
+.staff-item.out b { color: var(--red); }
+.pause-log { margin-top: 28px; }
+.pause-log h2 { font-size: 1.6rem; color: var(--yellow); margin-bottom: 10px; }
+.pause-log h2 small { font-family: var(--font-body); font-size: 0.85rem; letter-spacing: 0; color: var(--muted); }
+.pause-log .still { color: var(--yellow); }
+.tab.pauses-tab.on { background: var(--yellow); border-color: var(--yellow); }
 @media (max-width: 900px) { .pickup { grid-template-columns: 1fr; } }
 
 /* Imprimir el consolidado (cierre del día) */
@@ -278,6 +305,18 @@ img.logo { height: auto; border-radius: 50%; }
   .sales-range, .kpi b, .consolidated .qty { color: #000; }
   .kpi, .consolidated, .consolidated th { background: #fff; border-color: #999; }
   .consolidated td { border-color: #ccc; }
+}
+
+#slip { display: none; }
+@media print {
+  .print-slip > :not(#slip) { display: none !important; }
+  .print-slip #slip { display: block; width: 72mm; padding: 4mm 0 8mm; font: 12pt Arial, Helvetica, sans-serif; color: #000; text-align: center; }
+  html:has(.print-slip) { background: #fff; }
+  #slip * { color: #000; }
+  #slip p { margin: 1mm 0; }
+  #slip .slip-number { font-size: 40pt; font-weight: bold; line-height: 1.1; }
+  #slip ul { margin: 3mm 0; padding: 2mm 0; list-style: none; text-align: left; font-weight: bold; border-block: 1px dashed #000; }
+  #slip li { padding: 1mm 0; }
 }
 
 /* ---------- bloqueo a distancia ---------- */

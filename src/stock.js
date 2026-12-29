@@ -2,7 +2,7 @@
 //
 // En el dashboard se carga cuántas unidades hay (`stock`) y la hora en que se
 // cargaron (`stockSetAt`). Cada kiosco cuenta lo que vende de ese stock y lo
-// guarda en su propio archivo, `ventas-A.js` o `ventas-B.js`, en la carpeta
+// guarda en su propio archivo, `ventas-A.js`, `ventas-B.js` o `ventas-C.js`, en la carpeta
 // del kiosco. Lo que queda = stock - ventas de todos los kioscos. Al llegar a
 // 0 el artículo aparece agotado solo.
 //
@@ -10,7 +10,8 @@
 // stock, cambia `stockSetAt` y la cuenta arranca de cero.
 
 export const SALES_GLOBAL = 'FATBOY_VENTAS';
-export const KIOSK_LETTERS = ['A', 'B'];
+// A y B son los kioscos del local; C es la tienda online (web/).
+export const KIOSK_LETTERS = ['A', 'B', 'C'];
 export const salesFile = (letter) => `ventas-${letter}.js`;
 
 export function stockKey(category, id) {

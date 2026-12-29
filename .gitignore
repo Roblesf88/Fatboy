@@ -4,6 +4,9 @@ menu-datos.js
 ventas-*.js
 pedidos-*.json
 retiros.json
+pausas.json
 pantalla-imagenes/
 servidor.txt
 mercadopago.json
+tienda.json
+*.anterior

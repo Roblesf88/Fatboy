@@ -99,7 +99,7 @@ img.logo { height: auto; border-radius: 50%; }
 
 .tabs { display: flex; gap: 8px; margin-top: 20px; }
 .tab {
-  font-family: var(--font-display); font-size: 1.3rem; letter-spacing: 0.05em; padding: 10px 20px;
+  font-family: var(--font-display); font-size: 1.15rem; letter-spacing: 0.04em; padding: 10px 14px;
   background: var(--panel); color: var(--muted); border: 2px solid var(--line); border-radius: 10px 10px 0 0; cursor: pointer;
 }
 .tab small { font-family: var(--font-body); font-size: 0.8rem; opacity: 0.7; }
@@ -266,6 +266,11 @@ img.logo { height: auto; border-radius: 50%; }
 .order-main:hover { border-color: var(--green); box-shadow: 0 0 14px rgba(95, 211, 74, 0.35); }
 .order-num { font-family: var(--font-display); font-size: 2.6rem; line-height: 1; letter-spacing: 0.04em; color: var(--cyan); }
 .order-time { font-size: 0.8rem; color: var(--muted); }
+.store-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 8px 0 12px; padding: 12px 16px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; }
+.store-bar b { color: var(--red); }
+.store-bar b.is-open { color: var(--green); }
+.store-bar input { font: inherit; padding: 6px 8px; border-radius: 8px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); color-scheme: dark; }
+.order-paid.refunded { background: var(--red); color: #fff; }
 .order-paid { font-size: 0.75rem; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: var(--green); color: var(--bg); }
 .order.late .order-time { color: var(--red); font-weight: 700; }
 .order-items { margin: 0; padding-left: 18px; font-size: 0.85rem; line-height: 1.35; }
@@ -275,7 +280,29 @@ img.logo { height: auto; border-radius: 50%; }
 .order.is-ready .order-cta { background: var(--cyan); }
 .link.danger { color: var(--muted); }
 .link.danger:hover { color: var(--red); }
-.orders-only-title { font-size: 2.4rem; color: var(--green); margin-left: auto; }
+.staff-actions { margin-left: auto; }
+
+/* ---------- pausar productos (sin PIN) y registro ---------- */
+.staff-products h2 { font-size: 1.5rem; color: var(--cyan); margin: 18px 0 10px; }
+.staff-products h2:first-child { margin-top: 0; }
+.staff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+.staff-item {
+  display: flex; flex-direction: column; gap: 4px; align-items: flex-start; text-align: left; padding: 12px 14px; cursor: pointer;
+  border-radius: 12px; border: 2px solid var(--line); background: var(--panel-2); color: var(--ink); font: inherit;
+}
+.staff-item .staff-name { font-weight: 700; }
+.staff-item b { margin-top: auto; font-family: var(--font-display); font-weight: 400; font-size: 1.3rem; letter-spacing: 0.05em; color: var(--green); }
+.staff-item small { color: var(--muted); }
+.staff-item.on:hover { border-color: var(--yellow); }
+.staff-item.off { background: var(--yellow); border-color: var(--yellow); color: var(--bg); }
+.staff-item.off b, .staff-item.off small { color: var(--bg); }
+.staff-item.out { cursor: default; opacity: 0.75; }
+.staff-item.out b { color: var(--red); }
+.pause-log { margin-top: 28px; }
+.pause-log h2 { font-size: 1.6rem; color: var(--yellow); margin-bottom: 10px; }
+.pause-log h2 small { font-family: var(--font-body); font-size: 0.85rem; letter-spacing: 0; color: var(--muted); }
+.pause-log .still { color: var(--yellow); }
+.tab.pauses-tab.on { background: var(--yellow); border-color: var(--yellow); }
 @media (max-width: 900px) { .pickup { grid-template-columns: 1fr; } }
 
 /* Imprimir el consolidado (cierre del día) */
@@ -286,6 +313,18 @@ img.logo { height: auto; border-radius: 50%; }
   .sales-range, .kpi b, .consolidated .qty { color: #000; }
   .kpi, .consolidated, .consolidated th { background: #fff; border-color: #999; }
   .consolidated td { border-color: #ccc; }
+}
+
+#slip { display: none; }
+@media print {
+  .print-slip > :not(#slip) { display: none !important; }
+  .print-slip #slip { display: block; width: 72mm; padding: 4mm 0 8mm; font: 12pt Arial, Helvetica, sans-serif; color: #000; text-align: center; }
+  html:has(.print-slip) { background: #fff; }
+  #slip * { color: #000; }
+  #slip p { margin: 1mm 0; }
+  #slip .slip-number { font-size: 40pt; font-weight: bold; line-height: 1.1; }
+  #slip ul { margin: 3mm 0; padding: 2mm 0; list-style: none; text-align: left; font-weight: bold; border-block: 1px dashed #000; }
+  #slip li { padding: 1mm 0; }
 }
 
 /* ---------- bloqueo a distancia ---------- */
@@ -1358,7 +1397,7 @@ function readSettings(data) {
 //
 // En el dashboard se carga cuántas unidades hay (`stock`) y la hora en que se
 // cargaron (`stockSetAt`). Cada kiosco cuenta lo que vende de ese stock y lo
-// guarda en su propio archivo, `ventas-A.js` o `ventas-B.js`, en la carpeta
+// guarda en su propio archivo, `ventas-A.js`, `ventas-B.js` o `ventas-C.js`, en la carpeta
 // del kiosco. Lo que queda = stock - ventas de todos los kioscos. Al llegar a
 // 0 el artículo aparece agotado solo.
 //
@@ -1366,7 +1405,8 @@ function readSettings(data) {
 // stock, cambia `stockSetAt` y la cuenta arranca de cero.
 
 const SALES_GLOBAL = 'FATBOY_VENTAS';
-const KIOSK_LETTERS = ['A', 'B'];
+// A y B son los kioscos del local; C es la tienda online (web/).
+const KIOSK_LETTERS = ['A', 'B', 'C'];
 const salesFile = (letter) => `ventas-${letter}.js`;
 
 function stockKey(category, id) {
@@ -2240,6 +2280,119 @@ function minutesSince(iso, now = new Date()) {
   return Math.max(0, Math.floor((new Date(now).getTime() - Date.parse(iso)) / 60_000));
 }
 
+// ---- src/pauses.js ----
+// Registro de pausas: a qué hora se pausó y a qué hora volvió a la venta cada
+// artículo. Queda en `pausas.json`, en la carpeta del kiosco. Solo lo escribe
+// el dashboard, cada vez que guarda el menú (ver saveNow en dashboard.js): así
+// se anota cualquier pausa, con o sin PIN.
+//
+// Lo que se agota solo por stock no es una pausa y no se anota acá.
+
+
+const PAUSES_FILE = 'pausas.json';
+const PAUSES_KEEP_MS = 90 * 24 * 60 * 60_000;
+
+const isoOrNull = (v) => (typeof v === 'string' && Number.isFinite(Date.parse(v)) ? v : null);
+
+/** Lista de { cat, id, name, from, to, open }. `from` / `to` null = no se sabe la hora. */
+function parsePausesFile(text) {
+  try {
+    const data = JSON.parse(text);
+    if (!Array.isArray(data?.pauses)) return null;
+    return data.pauses
+      .filter((p) => p && CATEGORIES.includes(p.cat) && typeof p.id === 'string')
+      .map((p) => ({ cat: p.cat, id: p.id, name: String(p.name ?? p.id), from: isoOrNull(p.from), to: isoOrNull(p.to), open: p.open === true }));
+  } catch {
+    return null;
+  }
+}
+
+function serializePauses(pauses, savedAt = new Date().toISOString()) {
+  return JSON.stringify({ version: 1, savedAt, pauses }, null, 1);
+}
+
+function openPause(pauses, cat, id) {
+  return pauses.find((p) => p.open && p.cat === cat && p.id === id) ?? null;
+}
+
+/**
+ * Pone el registro al día con el menú: abre una pausa por cada artículo que
+ * quedó pausado y cierra las de los que volvieron a la venta (o se borraron).
+ * `at` es la hora del cambio, o null si el cambio se hizo antes y no se sabe.
+ * Devuelve la misma lista si no hubo cambios.
+ */
+function syncPauses(pauses, menu, at, now = new Date()) {
+  const stamp = at == null ? null : new Date(at).toISOString();
+  let changed = false;
+  const paused = new Map();
+  for (const cat of CATEGORIES) {
+    for (const item of menu[cat] ?? []) if (item.available === false) paused.set(`${cat}:${item.id}`, { cat, item });
+  }
+  const out = pauses.map((p) => {
+    if (!p.open) return p;
+    if (paused.delete(`${p.cat}:${p.id}`)) return p;
+    changed = true;
+    return { ...p, to: stamp, open: false };
+  });
+  for (const { cat, item } of paused.values()) {
+    changed = true;
+    out.push({ cat, id: item.id, name: item.name, from: stamp, to: null, open: true });
+  }
+  if (!changed) return pauses;
+  const limit = new Date(now).getTime() - PAUSES_KEEP_MS;
+  return out.filter((p) => p.open || Date.parse(p.to ?? p.from) >= limit);
+}
+
+/** Para mostrar: primero las que siguen pausadas, después de la más nueva a la más vieja. */
+function sortedPauses(pauses) {
+  const time = (p) => p.from ?? p.to ?? '';
+  return [...pauses].sort((a, b) => b.open - a.open || (time(a) < time(b) ? 1 : time(a) > time(b) ? -1 : 0));
+}
+
+/** "8 min", "2 h 05 min", "3 días". Vacío si falta alguna hora. */
+function pauseDuration(p, now = new Date()) {
+  const end = p.open ? new Date(now).getTime() : Date.parse(p.to);
+  const mins = Math.floor((end - Date.parse(p.from)) / 60_000);
+  if (!p.from || !Number.isFinite(mins) || mins < 0) return '';
+  if (mins < 1) return 'menos de 1 min';
+  if (mins < 60) return `${mins} min`;
+  if (mins < 48 * 60) return `${Math.floor(mins / 60)} h ${String(mins % 60).padStart(2, '0')} min`;
+  return `${Math.floor(mins / 1440)} días`;
+}
+
+// ---- src/store-hours.js ----
+// Tienda online: abierta o cerrada en esta sucursal (`tienda.json`).
+//
+// Se abre a mano desde la pestaña Pedidos del dashboard y se cierra sola a la
+// hora elegida, así nadie paga un pedido con el local cerrado.
+
+const STORE_FILE = 'tienda.json';
+const DEFAULT_CLOSES = '23:30';
+
+/** Próxima vez que el reloj marque "HH:MM" (si ya pasó, mañana). */
+function nextTime(hhmm, now = new Date()) {
+  const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hhmm ?? '');
+  if (!m) return null;
+  const at = new Date(now);
+  at.setHours(Number(m[1]), Number(m[2]), 0, 0);
+  if (at <= now) at.setDate(at.getDate() + 1);
+  return at;
+}
+
+function parseStore(text) {
+  try {
+    const data = JSON.parse(text);
+    return {
+      until: Number.isFinite(Date.parse(data?.until ?? '')) ? data.until : null,
+      closes: nextTime(data?.closes) ? data.closes : DEFAULT_CLOSES,
+    };
+  } catch {
+    return { until: null, closes: DEFAULT_CLOSES };
+  }
+}
+
+const storeIsOpen = (store, now = Date.now()) => Date.parse(store?.until ?? '') > now;
+
 // ---- src/burger-art.js ----
 // Ilustraciones SVG generadas: el "retrato" de cada burger-personaje y el logo.
 // Cuando haya fotos reales, se puede agregar `image` al ítem del menú y
@@ -2326,8 +2479,9 @@ function pickErrorText(err) {
 // ---- src/dashboard.js ----
 // Dashboard de administración del kiosco FATBOY.
 //
-// Abre con doble clic (dashboard.html), pide un PIN y deja editar precios,
-// pausar artículos sin stock, agregar o borrar artículos y cambiar sus fotos.
+// Abre con doble clic (dashboard.html) directo en los pedidos, sin PIN: ahí se
+// marcan o cancelan pedidos y se pausan artículos (con registro de horas, ver
+// pauses.js). Con el PIN se editan precios, stock, fotos y todo lo demás.
 // Cada cambio se guarda solo en `menu-datos.js`, en la carpeta del kiosco, y
 // los dos kioscos lo toman en unos segundos.
 //
@@ -2344,9 +2498,12 @@ function pickErrorText(err) {
 
 
 
+
+
 const root = document.getElementById('app');
 const PIN_KEY = 'fatboy.dashboard.pin';
 const LOCK_AFTER_MS = 5 * 60_000;
+const PIN_IDLE_MS = 60_000; // pantalla del PIN sin usar: vuelve a los pedidos
 const SAVE_DELAY_MS = 700;
 const PHOTO_MAX_PX = 600;
 const PALETTE = ['#ff3fa4', '#3fd8ff', '#ffb400', '#ffe14f', '#ff6a2b', '#7cff4f', '#b44dff', '#2bffb4', '#ff9f2b'];
@@ -2363,7 +2520,9 @@ const canUseFolder = typeof window.showDirectoryPicker === 'function';
 const ORG_LOGO_SRC = 'data:image/webp;base64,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';
 
 const ui = {
-  screen: 'pin', // pin | create-pin | folder | editor | orders (solo pedidos, sin PIN)
+  screen: 'folder', // orders (sin PIN) | pin | create-pin | folder | editor | remote-setup
+  admin: false, // entró con el PIN
+  staffTab: 'pedidos', // pestaña de la pantalla sin PIN: pedidos | productos
   pinDraft: null, // primer ingreso al crear un PIN
   pinError: '',
   tab: 'burgers',
@@ -2388,6 +2547,10 @@ const ui = {
   pickup: emptyPickup(), // retiros.json: qué pedido está listo o entregado
   pickupChanges: 0, // cambios hechos acá (para no pisarlos con una lectura vieja)
   pickupError: '',
+  store: parseStore(''), // tienda.json: tienda online abierta hasta…
+  storeError: '',
+  pauses: [], // pausas.json: a qué hora se pausó y volvió cada artículo
+  pauseError: '',
   knownWaiting: null, // pedidos en espera ya vistos (para el aviso de pedido nuevo)
   remoteLock: storedLockConfig(), // bloqueo a distancia: { sheet, gid, place, salesUrl }
   auth: storedOwnerAuth(), // alta de esta PC: { place, url, key, master, at }
@@ -2452,18 +2615,37 @@ async function submitPin(pin) {
   return unlock();
 }
 
+const homeScreen = () => (ui.admin ? 'editor' : 'orders');
+
+/** Sale de la parte con PIN y vuelve a los pedidos. */
 function lock() {
   if (ui.saveState === 'pending') saveNow();
+  ui.admin = false;
+  ui.pinDraft = null;
+  ui.pinError = '';
+  if (canUseFolder && (!ui.dir || ui.needsPermission)) return connectFolder();
+  ui.screen = 'orders';
+  render();
+}
+
+function askPin() {
+  ui.lastActivity = Date.now();
   ui.screen = storedPin() ? 'pin' : 'create-pin';
   ui.pinDraft = null;
   ui.pinError = '';
   render();
 }
 
-async function unlock() {
+function unlock() {
   ui.lastActivity = Date.now();
+  ui.admin = true;
+  return connectFolder();
+}
+
+/** Abre la carpeta ya elegida (o la pide) y sigue a los pedidos o al editor. */
+async function connectFolder() {
   if (!canUseFolder) {
-    ui.screen = 'editor';
+    ui.screen = homeScreen();
     return render();
   }
   ui.screen = 'folder';
@@ -2561,6 +2743,7 @@ async function openFolder() {
     ui.screen = 'folder';
     return render();
   }
+  await readPauses();
   try {
     const file = await (await dir.getFileHandle(MENU_FILE)).getFile();
     const data = parseMenuFile(await file.text());
@@ -2582,17 +2765,19 @@ async function openFolder() {
   } catch {
     // Primera vez: arranca con el menú de fábrica y lo guarda.
     ui.menu = normalizeMenu(MENU, MENU);
-    ui.screen = 'editor';
+    ui.screen = homeScreen();
     render();
     return saveNow();
   }
+  // Lo que ya estaba pausado y no figura en el registro: no se sabe desde cuándo.
+  await updatePauses(null);
   await readSales();
   await readPickup();
-  ui.screen = 'editor';
+  ui.screen = homeScreen();
   render();
 }
 
-// Lee ventas-A.js y ventas-B.js para mostrar cuánto stock queda.
+// Lee las ventas-X.js para mostrar cuánto stock queda.
 async function readSales() {
   if (!ui.dir) return;
   for (const letter of KIOSK_LETTERS) {
@@ -2616,7 +2801,12 @@ function leftText(cat, item) {
 }
 
 setInterval(async () => {
+  if (ui.screen === 'orders' && ui.staffTab === 'productos' && ui.dir) {
+    await readSales();
+    return renderStaffProductsNow();
+  }
   if (ui.screen !== 'editor' || !ui.dir) return;
+  if (ui.tab === 'pausas') return renderPauseLogNow();
   if (ui.tab === 'ventas') {
     const before = ui.orders.length;
     await readOrders();
@@ -2637,9 +2827,9 @@ setInterval(async () => {
 }, 10_000);
 
 function resetNumbering() {
-  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001.')) return;
+  if (!window.confirm('¿Reiniciar la numeración de pedidos? El próximo pedido de cada kiosco va a ser A001 / B001 / C001.')) return;
   ui.orderReset = new Date().toISOString();
-  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001.';
+  ui.notice = 'Numeración reiniciada: el próximo pedido de cada kiosco sale A001 / B001 / C001.';
   renderEditor();
   if (canUseFolder) saveNow();
   else scheduleSave();
@@ -2673,6 +2863,7 @@ function saveNow() {
       await out.close();
       ui.savedAt = new Date();
       ui.saveState = 'saved';
+      await updatePauses(ui.savedAt);
     } catch (err) {
       ui.saveState = 'error';
       ui.saveError = err?.message ?? String(err);
@@ -2818,7 +3009,7 @@ function render() {
   root.dataset.screen = ui.screen;
   if (ui.screen === 'pin' || ui.screen === 'create-pin') return renderPin();
   if (ui.screen === 'folder') return renderFolder();
-  if (ui.screen === 'orders') return renderOrdersOnly();
+  if (ui.screen === 'orders') return renderStaff();
   if (ui.screen === 'remote-setup') return renderRemoteSetup();
   renderEditor();
 }
@@ -2827,8 +3018,8 @@ function renderPin() {
   const creating = ui.screen === 'create-pin';
   const title = creating ? (ui.pinDraft == null ? 'CREÁ UN PIN' : 'REPETÍ EL PIN') : 'INGRESÁ EL PIN';
   const help = creating
-    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números para que los clientes no puedan entrar.'
-    : 'Dashboard de precios y stock.';
+    ? 'Es la primera vez que se abre el dashboard en esta PC. Elegí un PIN de 4 a 8 números. Los pedidos y las pausas se usan sin PIN; precios, stock y todo lo demás lo van a pedir.'
+    : 'Para cambiar precios, stock y todo lo demás.';
   root.innerHTML = `
     <section class="center-card">
       <div class="logo">${logoSvg(180)}</div>
@@ -2839,6 +3030,7 @@ function renderPin() {
         <button class="btn primary" type="submit">${creating ? 'CONTINUAR' : 'ENTRAR'}</button>
       </form>
       ${ui.pinError ? `<p class="error">${esc(ui.pinError)}</p>` : ''}
+      ${storedPin() ? '<button class="btn ghost" data-action="lock">◀ VOLVER A PEDIDOS</button>' : ''}
     </section>`;
   root.querySelector('#pin').focus();
 }
@@ -2902,7 +3094,7 @@ function renderStatus() {
 function kiosksHtml() {
   const usesStock = ALL_CATEGORIES.some((cat) => ui.menu[cat].some((i) => i.stock != null));
   if (!usesStock || !canUseFolder) return '';
-  return KIOSK_LETTERS.map((letter) => {
+  return KIOSK_LETTERS.filter((letter) => letter !== 'C').map((letter) => {
     const sales = ui.sales[letter];
     if (sales) {
       const when = sales.savedAt ? new Date(sales.savedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short', hour12: false }) : '';
@@ -3028,12 +3220,14 @@ function renderEditor() {
   root.dataset.screen = 'editor';
   const sales = ui.tab === 'ventas';
   const pickupTab = ui.tab === 'pedidos';
+  const pausesTab = ui.tab === 'pausas';
   const tab = TABS.find((t) => t.id === ui.tab);
-  const items = sales || pickupTab ? [] : list();
+  const items = sales || pickupTab || pausesTab ? [] : list();
   const tabs =
     TABS.map(
       (t) => `<button class="tab ${t.id === ui.tab ? 'on' : ''}" data-action="tab" data-tab="${t.id}">${t.name} <small>${ui.menu[t.id].filter((i) => !isNone(t.id, i)).length}</small></button>`,
     ).join('') + `<button class="tab sales-tab ${sales ? 'on' : ''}" data-action="tab" data-tab="ventas">Ventas</button>` +
+    `<button class="tab pauses-tab ${pausesTab ? 'on' : ''}" data-action="tab" data-tab="pausas">Pausas</button>` +
     `<button class="tab pickup-tab ${pickupTab ? 'on' : ''}" data-action="tab" data-tab="pedidos">Pedidos <small>${pickupBoard(ui.liveOrders, ui.pickup).waiting.length || ''}</small></button>`;
   const folder = canUseFolder
     ? `<span class="muted small">Carpeta: <b>${esc(ui.dirName)}</b></span> <button class="link" data-action="pick">cambiar</button>`
@@ -3044,11 +3238,11 @@ function renderEditor() {
       <div id="counts" class="counts">${countsHtml()}</div>
       <div class="top-actions">
         ${canUseFolder ? '' : '<button class="btn primary" data-action="download">DESCARGAR MENÚ</button>'}
-        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001">REINICIAR NUMERACIÓN</button>
+        <button class="btn ghost" data-action="reset-numbering" title="El próximo pedido vuelve a A001 / B001 / C001">REINICIAR NUMERACIÓN</button>
         <button class="btn ghost" data-action="menu-tools">COPIAS</button>
         <button class="btn ghost" data-action="change-pin">CAMBIAR PIN</button>
         <button class="btn ghost" data-action="remote-setup" title="Para el dueño: bloquear esta sucursal desde el celular">BLOQUEO A DISTANCIA</button>
-        <button class="btn ghost" data-action="lock">SALIR</button>
+        <button class="btn ghost" data-action="lock" title="Vuelve a los pedidos, sin PIN">SALIR</button>
       </div>
     </header>
     <div class="tools" hidden>
@@ -3067,7 +3261,9 @@ function renderEditor() {
     ${ui.notice ? `<div class="notice">${esc(ui.notice)} <button class="link" data-action="dismiss">ok</button></div>` : ''}
     ${
       pickupTab
-        ? `<div id="pickup">${renderPickup()}</div>`
+        ? `<div id="store" class="store-bar">${storeHtml()}</div><div id="pickup">${renderPickup()}</div>`
+        : pausesTab
+        ? `<div id="pause-log">${renderPauseLog(90)}</div>`
         : sales
         ? renderSales()
         : `<ul class="cards">${items.map((item, i) => itemCard(item, i, ui.tab)).join('')}</ul>
@@ -3230,10 +3426,54 @@ async function readPickup() {
     ui.liveOrders = orders;
   } catch {}
   try {
+    ui.store = parseStore(await (await (await ui.dir.getFileHandle(STORE_FILE)).getFile()).text());
+  } catch {}
+  try {
     const saved = parsePickupFile(await (await (await ui.dir.getFileHandle(PICKUP_FILE)).getFile()).text());
     // Si mientras se leía se marcó algo acá, vale lo de acá.
     if (saved && changes === ui.pickupChanges) ui.pickup = saved;
   } catch {}
+}
+
+// ---------- tienda online (ver store-hours.js y web/) ----------
+// Se abre y se cierra también sin PIN.
+let storeDrawn = '';
+const storeKey = () => `${storeIsOpen(ui.store)}|${ui.store.until}|${ui.storeError}`;
+function storeHtml() {
+  storeDrawn = storeKey();
+  const isOpen = storeIsOpen(ui.store);
+  const state = `<b class="${isOpen ? 'is-open' : ''}">TIENDA ONLINE: ${isOpen ? `ABIERTA hasta las ${esc(hhmm(ui.store.until))}` : 'CERRADA'}</b>`;
+  return `
+    ${state}
+    ${isOpen ? '' : `<label>Cierra sola a las <input type="time" id="store-closes" value="${esc(ui.store.closes)}" required></label>`}
+    <button class="btn ${isOpen ? '' : 'primary'}" data-action="${isOpen ? 'store-close' : 'store-open'}">${isOpen ? 'CERRAR TIENDA ONLINE' : 'ABRIR TIENDA ONLINE'}</button>
+    <span class="muted small">Pedidos C, pagados desde el celular. Necesita servidor-fatboy.bat abierto y configurar-web.bat hecho.</span>
+    ${ui.storeError ? `<span class="error">${esc(ui.storeError)}</span>` : ''}`;
+}
+
+function renderStoreNow() {
+  const box = root.querySelector('#store');
+  if (!box) return;
+  // No se redibuja si no cambió, para no pisar la hora que se está escribiendo.
+  if (storeDrawn === storeKey()) return;
+  box.innerHTML = storeHtml();
+}
+
+async function setStore(open) {
+  const closes = root.querySelector('#store-closes')?.value || ui.store.closes;
+  const until = open ? nextTime(closes) : null;
+  if (open && !until) return;
+  const store = { until: until?.toISOString() ?? null, closes };
+  try {
+    const out = await (await ui.dir.getFileHandle(STORE_FILE, { create: true })).createWritable();
+    await out.write(JSON.stringify(store));
+    await out.close();
+    ui.store = store;
+    ui.storeError = '';
+  } catch (err) {
+    ui.storeError = `No se pudo guardar en la carpeta: ${err?.message ?? err}`;
+  }
+  renderStoreNow();
 }
 
 let pickupWriting = Promise.resolve();
@@ -3275,6 +3515,8 @@ function pickupCard(order, ready) {
       <button class="order-main" data-action="${ready ? 'pickup-done' : 'pickup-ready'}" data-key="${key}" title="${ready ? 'Marcar como entregado' : 'Marcar como listo para retirar'}">
         <span class="order-num">${esc(order.number)}</span>
         <span class="order-time">${ready ? 'listo' : 'pedido'} ${esc(hhmm(ready ? order.readyAt : order.at))} · ${esc(age)}</span>
+        ${order.paid?.by === 'web' ? `<span class="order-paid">TIENDA ONLINE · PAGADO${order.paid.twice ? ' · PAGÓ 2 VECES: DEVOLVER UNO' : ''}</span>` : ''}
+        ${order.paid?.refunded ? '<span class="order-paid refunded">PAGO DEVUELTO: NO ENTREGAR</span>' : ''}
         ${order.paid?.by === 'qr' ? `<span class="order-paid">PAGADO CON QR${order.paid.method === 'credit_card' ? ' · CRÉDITO' : ''}</span>` : ''}
         <ul class="order-items">${lines}</ul>
         <span class="order-cta">${ready ? 'ENTREGADO ✓' : 'LISTO PARA RETIRAR ▶'}</span>
@@ -3282,9 +3524,29 @@ function pickupCard(order, ready) {
       ${
         ready
           ? `<button class="link" data-action="pickup-back" data-key="${key}">↩ volver a espera</button>`
-          : `<button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}">quitar</button>`
+          : `${order.paid?.by === 'web' ? `<button class="link" data-action="pickup-print" data-key="${key}">imprimir comanda</button>` : ''}`
       }
+      <button class="link danger" data-action="pickup-remove" data-key="${key}" data-number="${esc(order.number)}" ${order.paid && !order.paid.refunded ? `data-paid="${order.paid.by === 'web' ? 'en la tienda online' : 'con QR'}"` : ''}>✕ cancelar pedido</button>
     </li>`;
+}
+
+// Los pedidos online no salen de ningún kiosco: la comanda se imprime desde acá.
+function printOrder(key) {
+  const order = pickupBoard(ui.liveOrders, ui.pickup).waiting.find((o) => o.key === key);
+  if (!order) return;
+  const slip = document.createElement('div');
+  slip.id = 'slip';
+  slip.innerHTML = `
+    <p>FATBOY · TIENDA ONLINE</p>
+    <p class="slip-number">${esc(order.number)}</p>
+    <p>${esc(new Date(order.at).toLocaleString('es-AR', { hour12: false }))}</p>
+    <ul>${orderSummary(order).map((line) => `<li>${esc(line)}</li>`).join('')}</ul>
+    <p><b>PAGADO</b></p>`;
+  document.body.append(slip);
+  document.body.classList.add('print-slip');
+  window.print(); // espera a que se cierre la ventana de impresión
+  document.body.classList.remove('print-slip');
+  slip.remove();
 }
 
 function renderPickup() {
@@ -3309,9 +3571,18 @@ function renderPickup() {
     <p class="muted small foot">Aparecen los pedidos de las últimas 12 horas de los kioscos conectados a la carpeta. Se actualiza solo cada 3 segundos.</p>`;
 }
 
+// Redibuja solo si cambió algo, para no perder un clic justo en ese momento.
+const lastHtml = new WeakMap();
+function setHtml(el, html) {
+  if (lastHtml.get(el) === html) return;
+  lastHtml.set(el, html);
+  el.innerHTML = html;
+}
+
 function renderPickupNow() {
+  renderStoreNow();
   const box = root.querySelector('#pickup');
-  if (box) box.innerHTML = renderPickup();
+  if (box) setHtml(box, renderPickup());
   const count = root.querySelector('.pickup-tab small');
   if (count) count.textContent = pickupBoard(ui.liveOrders, ui.pickup).waiting.length || '';
 }
@@ -3347,18 +3618,163 @@ setInterval(() => {
   if (ui.dir && (ui.screen === 'orders' || ui.screen === 'editor')) refreshPickup();
 }, PICKUP_POLL_MS);
 
-// Se pasó el tiempo sin usar el dashboard en la pestaña Pedidos: se puede seguir
-// marcando pedidos, pero para editar el menú pide el PIN.
-function renderOrdersOnly() {
+// ---------- pausas (ver pauses.js) ----------
+
+let pausesRead = false;
+async function readPauses() {
+  try {
+    ui.pauses = parsePausesFile(await (await (await ui.dir.getFileHandle(PAUSES_FILE)).getFile()).text()) ?? [];
+    pausesRead = true;
+  } catch (err) {
+    ui.pauses = [];
+    // Todavía no existe: arranca vacío. Con cualquier otro error no se escribe,
+    // para no borrar el registro; se vuelve a intentar en el próximo cambio.
+    pausesRead = err?.name === 'NotFoundError';
+    if (!pausesRead) ui.pauseError = `No se pudo leer el registro de pausas: ${err?.message ?? err}`;
+  }
+}
+
+/** Anota en pausas.json lo que cambió en el menú. `at` null = no se sabe la hora. */
+async function updatePauses(at) {
+  if (!pausesRead) await readPauses();
+  if (!pausesRead) return;
+  const next = syncPauses(ui.pauses, ui.menu, at);
+  if (next === ui.pauses && !ui.pauseError) return;
+  ui.pauses = next;
+  try {
+    const out = await (await ui.dir.getFileHandle(PAUSES_FILE, { create: true })).createWritable();
+    await out.write(serializePauses(next));
+    await out.close();
+    ui.pauseError = '';
+  } catch (err) {
+    ui.pauseError = `No se pudo guardar el registro de pausas: ${err?.message ?? err}`;
+  }
+}
+
+// Pausar sin PIN. Vuelve a leer menu-datos.js y cambia solo eso, así nunca pisa
+// un precio o un stock con datos viejos.
+let staffQueue = Promise.resolve();
+function setPausedByStaff(cat, id, pause) {
+  staffQueue = staffQueue.then(async () => {
+    try {
+      await saving;
+      const data = parseMenuFile(await (await (await ui.dir.getFileHandle(MENU_FILE)).getFile()).text());
+      if (!data) throw new Error('no se puede leer menu-datos.js');
+      const settings = readSettings(data);
+      ui.menu = normalizeMenu(data, MENU);
+      ui.orderReset = settings.orderReset;
+      ui.music = settings.music;
+      const item = ui.menu[cat]?.find((i) => i.id === id);
+      if (item && !isNone(cat, item)) {
+        item.available = !pause;
+        await saveNow();
+      }
+    } catch (err) {
+      ui.saveState = 'error';
+      ui.saveError = err?.message ?? String(err);
+    }
+    if (ui.screen === 'orders') {
+      renderStaffProductsNow();
+      renderStatus();
+    }
+  });
+  return staffQueue;
+}
+
+function whenText(iso) {
+  if (!iso) return 'sin dato';
+  const day = dayKey(iso) === dayKey(new Date()) ? 'hoy' : new Date(iso).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit' });
+  return `${day} ${hhmm(iso)}`;
+}
+
+function renderPauseLog(days) {
+  const limit = Date.now() - days * 24 * 60 * 60_000;
+  const rows = sortedPauses(ui.pauses).filter((p) => p.open || Date.parse(p.to ?? p.from) >= limit);
+  const catName = (cat) => TABS.find((t) => t.id === cat)?.name ?? '';
+  const body = rows
+    .map(
+      (p) => `
+      <tr class="${p.open ? 'open' : ''}">
+        <td>${esc(p.name)}<small>${esc(catName(p.cat))}</small></td>
+        <td>${esc(whenText(p.from))}</td>
+        <td>${p.open ? '<b class="still">sigue pausado</b>' : esc(whenText(p.to))}</td>
+        <td class="r">${esc(pauseDuration(p))}</td>
+      </tr>`,
+    )
+    .join('');
+  return `
+    <section class="pause-log">
+      <h2>REGISTRO DE PAUSAS <small>últimos ${days} días</small></h2>
+      ${ui.pauseError ? `<p class="error">${esc(ui.pauseError)}</p>` : ''}
+      ${
+        rows.length
+          ? `<table class="consolidated"><thead><tr><th>Producto</th><th>Se pausó</th><th>Volvió a la venta</th><th class="r">Tiempo</th></tr></thead><tbody>${body}</tbody></table>`
+          : '<p class="muted">Todavía no se pausó ningún producto.</p>'
+      }
+    </section>`;
+}
+
+function renderPauseLogNow() {
+  const box = root.querySelector('#pause-log');
+  if (box) setHtml(box, renderPauseLog(90));
+}
+
+// ---------- pantalla sin PIN: pedidos y pausar productos ----------
+
+function staffProduct(cat, item) {
+  const paused = item.available === false;
+  const soldOut = !paused && leftFor(cat, item) === 0;
+  const from = paused ? openPause(ui.pauses, cat, item.id)?.from : null;
+  const [state, hint] = paused
+    ? ['PAUSADO', from ? `desde ${whenText(from)} · tocá para volver a vender` : 'tocá para volver a vender']
+    : soldOut
+      ? ['AGOTADO', 'el stock se carga con PIN']
+      : ['EN VENTA', 'tocá para pausar'];
+  return `
+    <button class="staff-item ${paused ? 'off' : soldOut ? 'out' : 'on'}" data-action="staff-pause" data-cat="${cat}" data-id="${esc(item.id)}" data-pause="${paused ? '' : '1'}" ${soldOut ? 'disabled' : ''}>
+      <span class="staff-name">${esc(item.name)}</span>
+      <b>${state}</b>
+      <small>${esc(hint)}</small>
+    </button>`;
+}
+
+function renderStaffProducts() {
+  if (!canUseFolder || !ui.dir) {
+    return '<p class="muted">Para pausar productos, el dashboard tiene que estar conectado a la carpeta del kiosco (usá Chrome).</p>';
+  }
+  const groups = TABS.map((t) => {
+    const items = ui.menu[t.id].filter((i) => !isNone(t.id, i));
+    return items.length ? `<h2>${t.name}</h2><div class="staff-grid">${items.map((i) => staffProduct(t.id, i)).join('')}</div>` : '';
+  }).join('');
+  return `<section class="staff-products">${groups}</section>${renderPauseLog(7)}`;
+}
+
+function renderStaffProductsNow() {
+  const box = root.querySelector('#staff-products');
+  if (box) setHtml(box, renderStaffProducts());
+}
+
+function renderStaff() {
+  const products = ui.staffTab === 'productos';
+  const waiting = pickupBoard(ui.liveOrders, ui.pickup).waiting.length || '';
   root.innerHTML = `
     <header class="top">
       <div class="brand">${logoSvg(70)}<img class="org-logo" src="${ORG_LOGO_SRC}" alt="Organización Robles"></div>
-      <h1 class="orders-only-title">PEDIDOS</h1>
-      <div class="top-actions">
-        <button class="btn ghost" data-action="lock" title="Pide el PIN">🔒 EDITAR MENÚ</button>
+      <div class="top-actions staff-actions">
+        <button class="btn ghost" data-action="ask-pin" title="Precios, stock, ventas y todo lo demás">🔒 ENTRAR CON PIN</button>
       </div>
     </header>
-    <div id="pickup">${renderPickup()}</div>`;
+    <nav class="tabs">
+      <button class="tab pickup-tab ${products ? '' : 'on'}" data-action="staff-tab" data-tab="pedidos">Pedidos <small>${waiting}</small></button>
+      <button class="tab ${products ? 'on' : ''}" data-action="staff-tab" data-tab="productos">Pausar productos</button>
+    </nav>
+    ${
+      products
+        ? `<div class="bar"><div class="muted small">En el kiosco, un producto pausado aparece agotado.</div><div id="status" class="status"></div></div>
+    <div id="staff-products">${renderStaffProducts()}</div>`
+        : `<div id="store" class="store-bar">${storeHtml()}</div><div id="pickup">${renderPickup()}</div>`
+    }`;
+  renderStatus();
 }
 
 // ---------- eventos ----------
@@ -3392,6 +3808,16 @@ root.addEventListener('click', (e) => {
       return grantPermission();
     case 'lock':
       return lock();
+    case 'ask-pin':
+      return askPin();
+    case 'staff-tab':
+      ui.staffTab = btn.dataset.tab;
+      render();
+      if (ui.staffTab === 'pedidos') refreshPickup();
+      else readSales().then(renderStaffProductsNow);
+      return;
+    case 'staff-pause':
+      return setPausedByStaff(btn.dataset.cat, btn.dataset.id, btn.dataset.pause === '1');
     case 'remote-setup':
       if (ui.saveState === 'pending') saveNow();
       ui.setupBack = ui.screen;
@@ -3420,6 +3846,12 @@ root.addEventListener('click', (e) => {
       if (ui.tab === 'ventas') readOrders().then(() => ui.tab === 'ventas' && renderEditor());
       if (ui.tab === 'pedidos') refreshPickup();
       return;
+    case 'pickup-print':
+      return printOrder(btn.dataset.key);
+    case 'store-open':
+      return setStore(true);
+    case 'store-close':
+      return setStore(false);
     case 'pickup-ready':
       return markPickup(btn.dataset.key, READY);
     case 'pickup-done':
@@ -3427,7 +3859,7 @@ root.addEventListener('click', (e) => {
     case 'pickup-back':
       return markPickup(btn.dataset.key, null);
     case 'pickup-remove':
-      if (!window.confirm(`¿Quitar el pedido ${btn.dataset.number} de la lista? (por ejemplo, si no se pagó)`)) return;
+      if (!window.confirm(`¿Cancelar el pedido ${btn.dataset.number}? Sale de la lista y de la pantalla de clientes.${btn.dataset.paid ? ` OJO: ya está pagado ${btn.dataset.paid}. La devolución se hace aparte, desde Mercado Pago.` : ''}`)) return;
       return markPickup(btn.dataset.key, REMOVED);
     case 'sales-day':
       return setSalesRange(btn.dataset.day, btn.dataset.day);
@@ -3551,28 +3983,26 @@ root.addEventListener('change', async (e) => {
   scheduleSave();
 });
 
-// Se bloquea solo tras 5 minutos sin uso.
+// Tras 5 minutos sin uso sale de la parte con PIN y vuelve a los pedidos.
 for (const type of ['pointerdown', 'keydown']) {
   window.addEventListener(type, () => (ui.lastActivity = Date.now()), true);
 }
 setInterval(() => {
-  if (ui.screen === 'pin' || ui.screen === 'create-pin' || ui.screen === 'orders') return;
-  if (Date.now() - ui.lastActivity <= LOCK_AFTER_MS) return;
-  // En la pestaña Pedidos se puede seguir marcando sin PIN; para el resto lo pide.
-  if (ui.screen === 'editor' && ui.tab === 'pedidos' && ui.dir) {
-    if (ui.saveState === 'pending') saveNow();
-    ui.screen = 'orders';
-    return render();
-  }
-  lock();
+  if (ui.screen === 'orders' || !storedPin()) return;
+  const idle = Date.now() - ui.lastActivity;
+  if (idle <= (ui.screen === 'pin' ? PIN_IDLE_MS : LOCK_AFTER_MS)) return;
+  // Esperando la carpeta: se queda ahí, pero al conectarla ya no entra al editor.
+  if (ui.screen === 'folder') ui.admin = false;
+  else lock();
 }, 5000);
 
 window.addEventListener('beforeunload', (e) => {
   if (ui.saveState === 'pending' || ui.saveState === 'download') e.preventDefault();
 });
 
-ui.screen = storedPin() ? 'pin' : 'create-pin';
-render();
+// Directo a los pedidos. Solo la primera vez pide crear el PIN.
+if (storedPin()) connectFolder();
+else askPin();
 
 // ---------- bloqueo a distancia y PC autorizada ----------
 // El dueño tilda la sucursal en su planilla de Google y el dashboard se traba
@@ -3621,10 +4051,12 @@ function showRemoteLock() {
     }
     return;
   }
+  // Sucursal bloqueada: tampoco vende online.
+  if (ui.dir && storeIsOpen(ui.store)) setStore(false);
   if (!layer) {
-    // Antes de trabar: guarda lo pendiente y vuelve a pedir el PIN.
+    // Antes de trabar: guarda lo pendiente y sale de la parte con PIN.
     if (ui.saveState === 'pending') saveNow();
-    if (ui.screen !== 'pin' && ui.screen !== 'create-pin') lock();
+    if (ui.admin) lock();
     layer = document.createElement('div');
     layer.id = 'remote-lock';
     document.body.appendChild(layer);

@@ -166,6 +166,13 @@ else { Write-Host '  QR de Mercado Pago: sin configurar (configurar-mercadopago.
 Write-Host '  Deja esta ventana abierta (se puede minimizar).'
 Write-Host ''
 
+# Tienda online (opcional, ver configurar-web.bat).
+. (Join-Path $PSScriptRoot 'web.ps1')
+if (Get-WebConfig) {
+  $shell = (Get-Process -Id $PID).Path
+  Start-Process $shell -NoNewWindow -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$(Join-Path $PSScriptRoot 'web-sync.ps1')`"", '-Root', "`"$Root`"", '-Parent', $PID)
+}
+
 while ($listener.IsListening) {
   $ctx = $listener.GetContext()
   try {

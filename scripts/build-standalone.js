@@ -21,10 +21,14 @@ export const KIOSKS = [
 
 // Orden de dependencias: cada módulo solo usa los anteriores.
 const MODULES = ['src/sound.js', 'src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/input.js', 'src/burger-art.js', 'src/folder-access.js', 'src/http-folder.js', 'src/secret.js', 'src/game.js', 'src/vendor/qrcode.js', 'src/qr-pay.js', 'src/app.js'];
-const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/folder-access.js', 'src/dashboard.js'];
+const DASHBOARD_MODULES = ['src/music.js', 'src/menu.js', 'src/remote-lock.js', 'src/menu-store.js', 'src/stock.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/pauses.js', 'src/store-hours.js', 'src/burger-art.js', 'src/folder-access.js', 'src/dashboard.js'];
 export const DASHBOARD_FILE = 'dashboard.html';
 const SCREEN_MODULES = ['src/menu.js', 'src/kiosk.js', 'src/sales.js', 'src/pickup.js', 'src/burger-art.js', 'src/folder-access.js', 'src/http-folder.js', 'src/pantalla.js'];
 export const SCREEN_FILE = 'pantalla.html';
+
+const STORE_MODULES = ['src/menu.js', 'src/kiosk.js', 'src/burger-art.js', 'src/tienda.js'];
+// Tienda online: la sirve web/server.js en fatboy.com.ar.
+export const STORE_FILE = 'web/index.html';
 
 function stripModuleSyntax(source) {
   return source
@@ -81,6 +85,16 @@ export function buildScreen() {
   });
 }
 
+export function buildStore() {
+  return inline({
+    template: 'tienda.dev.html',
+    stylesheet: 'tienda.css',
+    entry: 'src/tienda.js',
+    modules: STORE_MODULES,
+    preamble: '',
+  });
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (const { file, letter } of KIOSKS) {
     writeFileSync(join(ROOT, file), buildStandalone(letter));
@@ -90,4 +104,6 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   console.log(`Listo: ${DASHBOARD_FILE}`);
   writeFileSync(join(ROOT, SCREEN_FILE), buildScreen());
   console.log(`Listo: ${SCREEN_FILE}`);
+  writeFileSync(join(ROOT, STORE_FILE), buildStore());
+  console.log(`Listo: ${STORE_FILE}`);
 }
