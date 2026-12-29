@@ -207,7 +207,7 @@ Las dos claves van solo en DigitalOcean: nunca en el repositorio, en la carpeta 
 ### Uso diario
 
 - Dejar abierto `servidor-fatboy.bat`.
-- En el dashboard, **ENTRAR CON PIN** → pestaña **Pedidos**: elegir la hora de cierre y tocar **ABRIR TIENDA ONLINE**. Se cierra sola a esa hora.
+- En el dashboard, pestaña **Pedidos** (no pide PIN): elegir la hora de cierre y tocar **ABRIR TIENDA ONLINE**. Se cierra sola a esa hora.
 - Si la notebook se apaga o se queda sin internet, en un minuto y medio la sucursal aparece **CERRADA** y no se puede comprar ahí. Lo que ya se pagó baja al volver.
 
 ### Cómo se comporta

@@ -3436,14 +3436,13 @@ async function readPickup() {
 }
 
 // ---------- tienda online (ver store-hours.js y web/) ----------
-// Sin PIN solo se ve el estado: abrir y cerrar es del encargado.
+// Se abre y se cierra también sin PIN.
 let storeDrawn = '';
 const storeKey = () => `${storeIsOpen(ui.store)}|${ui.store.until}|${ui.storeError}`;
 function storeHtml() {
   storeDrawn = storeKey();
   const isOpen = storeIsOpen(ui.store);
   const state = `<b class="${isOpen ? 'is-open' : ''}">TIENDA ONLINE: ${isOpen ? `ABIERTA hasta las ${esc(hhmm(ui.store.until))}` : 'CERRADA'}</b>`;
-  if (ui.screen !== 'editor') return `${state}<span class="muted small">Se abre y se cierra con el PIN, en la pestaña Pedidos.</span>`;
   return `
     ${state}
     ${isOpen ? '' : `<label>Cierra sola a las <input type="time" id="store-closes" value="${esc(ui.store.closes)}" required></label>`}
