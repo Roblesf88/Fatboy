@@ -1587,8 +1587,6 @@ async function authorizeDevice(cfg, pin) {
 }
 
 function showRemoteLock() {
-  // Sucursal bloqueada: tampoco vende online.
-  if (ui.dir && storeIsOpen(ui.store)) setStore(false);
   let layer = document.getElementById('remote-lock');
   const unauthorized = dashUnauthorized();
   if (!unauthorized && !dashLocked()) {
@@ -1599,6 +1597,8 @@ function showRemoteLock() {
     }
     return;
   }
+  // Sucursal bloqueada: tampoco vende online.
+  if (ui.dir && storeIsOpen(ui.store)) setStore(false);
   if (!layer) {
     // Antes de trabar: guarda lo pendiente y sale de la parte con PIN.
     if (ui.saveState === 'pending') saveNow();
